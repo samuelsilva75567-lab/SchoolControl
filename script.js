@@ -1,9 +1,10 @@
 // ==========================================
-// SCHOOLCONTROL - PAINEL ADMINISTRATIVO EM TEMPO REAL
+// SCHOOLCONTROL - PAINEL ADMINISTRATIVO (MODO LOCAL SEM SUPABASE)
 // ==========================================
 
 const EMAIL_PADRAO = "samuel.silva75567@aluno.seduc.pa.gov.br";
 const SENHA_PADRAO = "ScH@94mK#2026pL";
+const CHAVE_QR_PADRAO = "SCHOOLCONTROL-A30DC0FB-F9E9-467A-886D-542D9B820F67";
 
 let telaAtualAdmin = "inicio";
 
@@ -13,6 +14,43 @@ function obterCredenciaisAdmin() {
         return salvo;
     }
     return { email: EMAIL_PADRAO, senha: SENHA_PADRAO };
+}
+
+// ==========================================
+// NORMALIZAÇÃO DE CHAVE E URL DO QR CODE
+// ==========================================
+
+function extrairChaveQrAdmin(valorBruto) {
+    const texto = String(valorBruto ?? "").trim();
+    if (!texto) return "";
+
+    if (texto.includes("http://") || texto.includes("https://") || texto.includes("?")) {
+        try {
+            const url = new URL(texto, window.location.href);
+            const chaveParam =
+                url.searchParams.get("chave") ||
+                url.searchParams.get("token") ||
+                url.searchParams.get("qr");
+            if (chaveParam && chaveParam.trim()) {
+                return chaveParam.trim();
+            }
+        } catch {
+            // Se não for URL válida, segue como texto direto
+        }
+    }
+
+    return texto;
+}
+
+function obterChaveQrAtualAdmin() {
+    return CHAVE_QR_PADRAO;
+}
+
+function obterBaseUrlPainel() {
+    return window.location.href
+        .replace(/index\.html.*$/, "")
+        .replace(/[?#].*$/, "")
+        .replace(/\/$/, "");
 }
 
 // ==========================================
@@ -191,17 +229,47 @@ function atualizarIndicadorNuvem() {
     const badge = document.getElementById("badgeStatusNuvem");
     if (!badge) return;
 
-    if (window.supabaseAtivo && window.supabaseClient) {
-        badge.textContent = "● Sincronizado com Supabase em tempo real";
-        badge.style.background = "rgba(16, 185, 129, 0.15)";
-        badge.style.color = "#6ee7b7";
-        badge.style.borderColor = "#10b981";
-    } else {
-        badge.textContent = "⚠ Modo local (configure supabase-config.js para nuvem)";
-        badge.style.background = "rgba(245, 158, 11, 0.15)";
-        badge.style.color = "#fcd34d";
-        badge.style.borderColor = "#f59e0b";
-    }
+    badge.textContent = "● Modo local ativo (sem servidor externo)";
+    badge.style.background = "rgba(59, 130, 246, 0.15)";
+    badge.style.color = "#93c5fd";
+    badge.style.borderColor = "#3b82f6";
+}
+
+function garantirBotoesRodapeAdmin() {
+    const painel = document.getElementById("painelAdminPrincipal");
+    if (!painel || document.getElementById("btnFlutuanteQrCode")) return;
+
+    const btnQr = document.createElement("button");
+    btnQr.id = "btnFlutuanteQrCode";
+    btnQr.type = "button";
+    btnQr.textContent = "Abrir tela do QR ↗";
+    btnQr.onclick = abrirPaginaQrCode;
+    btnQr.style.cssText = `
+        position: fixed;
+        bottom: 18px;
+        left: 205px;
+        background: #0f172a;
+        color: #6ee7b7;
+        border: 1px solid #10b981;
+        padding: 10px 16px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+        z-index: 900;
+        transition: 0.2s;
+    `;
+    btnQr.onmouseenter = () => {
+        btnQr.style.background = "#064e3b";
+        btnQr.style.color = "#ffffff";
+    };
+    btnQr.onmouseleave = () => {
+        btnQr.style.background = "#0f172a";
+        btnQr.style.color = "#6ee7b7";
+    };
+
+    painel.appendChild(btnQr);
 }
 
 function verificarSessaoAdmin() {
@@ -214,10 +282,10 @@ function verificarSessaoAdmin() {
     if (logado) {
         telaLogin.style.display = "none";
         painel.style.display = "block";
+        garantirBotoesRodapeAdmin();
         atualizarIndicadorNuvem();
         atualizarResumo();
         mostrarTelaInicio();
-        iniciarSincronizacaoSupabase();
     } else {
         telaLogin.style.display = "flex";
         painel.style.display = "none";
@@ -249,8 +317,7 @@ function sairDoPainel() {
 }
 
 function abrirPaginaQrCode() {
-    const urlBase = window.location.href.replace(/index\.html.*$/, "").replace(/\/$/, "");
-    window.open(`${urlBase}/qrcode.html`, "_blank");
+    window.open(`${obterBaseUrlPainel()}/qrcode.html`, "_blank");
 }
 
 
@@ -339,12 +406,11 @@ document.getElementById("formDefinirNovaSenha")?.addEventListener("submit", func
 
 
 // ==========================================
-// 1. DADOS DOS ALUNOS, CPF E MOVIMENTAÇÕES + TEMPO REAL
+// 1. DADOS DOS ALUNOS, CPF E MOVIMENTAÇÕES (LOCAL)
 // ==========================================
 
 let alunos = [];
 let movimentacoes = [];
-let realtimeSupabaseIniciado = false;
 
 try {
     alunos = JSON.parse(localStorage.getItem("schoolcontrol_alunos")) || [];
@@ -352,78 +418,6 @@ try {
 } catch {
     alunos = [];
     movimentacoes = [];
-}
-
-async function carregarDadosSupabase() {
-    if (!window.supabaseAtivo || !window.supabaseClient) return;
-
-    try {
-        const [resAlunos, resMovs, resConfig] = await Promise.all([
-            window.supabaseClient.from("sc_alunos").select("*"),
-            window.supabaseClient.from("sc_movimentacoes").select("*").order("data_hora", { ascending: false }),
-            window.supabaseClient.from("sc_config").select("*").eq("chave", "qr_oficial").maybeSingle()
-        ]);
-
-        if (Array.isArray(resAlunos.data)) {
-            alunos = resAlunos.data.map(a => ({
-                id: a.id,
-                nome: a.nome,
-                turma: a.turma,
-                cpf: a.cpf,
-                cpfLimpo: a.cpf_limpo
-            }));
-            salvarAlunosLocal();
-        }
-
-        if (Array.isArray(resMovs.data)) {
-            movimentacoes = resMovs.data.map(m => ({
-                id: m.id,
-                alunoId: m.aluno_id,
-                cpf: m.cpf,
-                cpfLimpo: m.cpf_limpo,
-                nome: m.nome,
-                turma: m.turma,
-                tipo: m.tipo,
-                dataHora: m.data_hora,
-                dia: m.dia
-            }));
-            salvarMovimentacoesLocal();
-        }
-
-        if (resConfig.data && resConfig.data.valor) {
-            localStorage.setItem("schoolcontrol_qr_oficial", resConfig.data.valor);
-            const inputQr = document.getElementById("inputQrOficial");
-            if (inputQr && !inputQr.value) inputQr.value = resConfig.data.valor;
-        }
-
-        atualizarResumo();
-        if (telaAtualAdmin === "alunos") mostrarTelaAlunos();
-        if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
-        if (telaAtualAdmin === "historico") filtrarHistorico();
-        if (telaAtualAdmin === "relatorios") mostrarRelatorios();
-    } catch (erro) {
-        console.error("Erro ao carregar dados do Supabase:", erro);
-    }
-}
-
-function iniciarSincronizacaoSupabase() {
-    if (!window.supabaseAtivo || !window.supabaseClient || realtimeSupabaseIniciado) return;
-    realtimeSupabaseIniciado = true;
-
-    carregarDadosSupabase();
-
-    window.supabaseClient
-        .channel("schoolcontrol-realtime")
-        .on("postgres_changes", { event: "*", schema: "public", table: "sc_alunos" }, () => {
-            carregarDadosSupabase();
-        })
-        .on("postgres_changes", { event: "*", schema: "public", table: "sc_movimentacoes" }, () => {
-            carregarDadosSupabase();
-        })
-        .on("postgres_changes", { event: "*", schema: "public", table: "sc_config" }, () => {
-            carregarDadosSupabase();
-        })
-        .subscribe();
 }
 
 function salvarAlunosLocal() {
@@ -526,85 +520,253 @@ function abrirTela(tela) {
 
 
 // ==========================================
-// 4. TELA INICIAL (QR CODE OFICIAL)
+// 4. TELA INICIAL - DASHBOARD OPERACIONAL
 // ==========================================
+
+function calcularMetricasDashboard() {
+    const hoje = dataDeHoje();
+    const hojeBR = new Date().toLocaleDateString("pt-BR");
+    const movsHoje = movimentacoes.filter(m => m.dia === hoje || m.dia === hojeBR);
+
+    const ordenadas = [...movsHoje].sort(
+        (a, b) => new Date(a.dataHora || a.data_hora) - new Date(b.dataHora || b.data_hora)
+    );
+
+    const estadoPorAluno = {};
+    let entradasHoje = 0;
+    let saidasHoje = 0;
+
+    ordenadas.forEach(m => {
+        const chave = limparCPF(m.cpfLimpo || m.cpf_limpo || m.cpf) || m.alunoId || m.aluno_id || m.nome;
+        if (m.tipo === "Entrada") {
+            entradasHoje++;
+            estadoPorAluno[chave] = { presente: true, turma: m.turma || "Sem turma" };
+        } else if (m.tipo === "Saída") {
+            saidasHoje++;
+            estadoPorAluno[chave] = { presente: false, turma: m.turma || "Sem turma" };
+        }
+    });
+
+    const presentesAgora = Object.values(estadoPorAluno).filter(item => item.presente).length;
+
+    const porTurma = {};
+    alunos.forEach(aluno => {
+        const turma = (aluno.turma || "Sem turma").trim();
+        if (!porTurma[turma]) porTurma[turma] = { total: 0, presentes: 0 };
+        porTurma[turma].total++;
+
+        const chave = limparCPF(aluno.cpfLimpo || aluno.cpf) || aluno.id || aluno.nome;
+        if (estadoPorAluno[chave]?.presente) {
+            porTurma[turma].presentes++;
+        }
+    });
+
+    const ultimas5 = [...movimentacoes]
+        .sort((a, b) => new Date(b.dataHora || b.data_hora) - new Date(a.dataHora || a.data_hora))
+        .slice(0, 5);
+
+    return {
+        hoje,
+        hojeBR,
+        movsHoje,
+        presentesAgora,
+        entradasHoje,
+        saidasHoje,
+        totalCadastrados: alunos.length,
+        porTurma,
+        ultimas5
+    };
+}
 
 function mostrarTelaInicio() {
     telaAtualAdmin = "inicio";
     const area = document.getElementById("areaConteudo");
     if (!area) return;
 
-    const codigoAtual = localStorage.getItem("schoolcontrol_qr_oficial") || "";
+    const dados = calcularMetricasDashboard();
+    const taxaEntrada = dados.totalCadastrados > 0
+        ? Math.round((dados.entradasHoje / dados.totalCadastrados) * 100)
+        : 0;
+
+    const feedHtml = dados.ultimas5.length === 0
+        ? `<p style="color: #94a3b8; font-size: 13.5px;">Nenhuma movimentação registrada até o momento.</p>`
+        : dados.ultimas5.map(m => {
+            const isEntrada = m.tipo === "Entrada";
+            const hora = new Date(m.dataHora || m.data_hora).toLocaleTimeString("pt-BR", {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit"
+            });
+            return `
+                <div style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    gap: 10px;
+                    padding: 11px 13px;
+                    border-radius: 10px;
+                    background: #080f1d;
+                    border: 1px solid #1e2f48;
+                ">
+                    <div>
+                        <strong style="color: #f8fafc; font-size: 14px; display: block;">${escaparHTML(m.nome)}</strong>
+                        <span style="color: #94a3b8; font-size: 12px;">${escaparHTML(m.turma || "Sem turma")} • ${escaparHTML(hora)}</span>
+                    </div>
+                    <span style="
+                        padding: 4px 10px;
+                        border-radius: 999px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"};
+                        color: ${isEntrada ? "#6ee7b7" : "#fcd34d"};
+                        border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};
+                    ">${escaparHTML(m.tipo)}</span>
+                </div>
+            `;
+        }).join("");
+
+    const turmasNomes = Object.keys(dados.porTurma).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const turmasHtml = turmasNomes.length === 0
+        ? `<p style="color: #94a3b8; font-size: 13.5px;">Cadastre alunos para visualizar a presença por turma.</p>`
+        : turmasNomes.map(turma => {
+            const info = dados.porTurma[turma];
+            const pct = info.total > 0 ? Math.round((info.presentes / info.total) * 100) : 0;
+            return `
+                <div style="margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; font-size: 13px; color: #cbd5e1; margin-bottom: 5px;">
+                        <strong>${escaparHTML(turma)}</strong>
+                        <span style="color: #94a3b8;">${info.presentes}/${info.total} presentes (${pct}%)</span>
+                    </div>
+                    <div style="width: 100%; height: 8px; background: #080f1d; border-radius: 999px; overflow: hidden;">
+                        <div style="width: ${pct}%; height: 100%; background: linear-gradient(90deg, #2563eb, #38bdf8); border-radius: 999px;"></div>
+                    </div>
+                </div>
+            `;
+        }).join("");
 
     area.innerHTML = `
-        <h2>Bem-vindo ao SchoolControl!</h2>
-        <p>Gerencie o QR Code da portaria, alunos e registros de acesso.</p>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px;">
+            <div>
+                <h2 style="margin-bottom: 4px;">Dashboard Operacional</h2>
+                <p style="font-size: 13.5px; color: #94a3b8;">
+                    Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • QR Code oficial fixo ativo
+                </p>
+            </div>
 
-        <div class="painel-movimentacao" style="margin-top: 20px;">
-            <h3>QR Code Oficial da Escola</h3>
-            <p>
-                Gere ou cole o link oficial do QR Code da portaria.
-                Use o botão verde no topo para abrir a tela do QR Code em outra aba.
-            </p>
-
-            <form id="formQrOficial" style="margin-top: 14px;">
-                <label for="inputQrOficial">Link / Conteúdo do QR Code Oficial</label>
-                <input
-                    type="text"
-                    id="inputQrOficial"
-                    value="${escaparHTML(codigoAtual)}"
-                    placeholder="Clique em Gerar Novo QR Code"
-                    required
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button
+                    type="button"
+                    onclick="abrirTela('alunos')"
+                    style="background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
                 >
+                    + Cadastrar aluno
+                </button>
+                <button
+                    type="button"
+                    onclick="abrirTela('entrada')"
+                    style="background: #0b1729; color: #e2e8f0; border: 1px solid #29415f; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+                >
+                    Entrada / Saída manual
+                </button>
+                <button
+                    type="button"
+                    onclick="abrirPaginaQrCode()"
+                    style="background: #0b1729; color: #6ee7b7; border: 1px solid #10b981; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+                >
+                    Abrir tela do QR ↗
+                </button>
+                <button
+                    type="button"
+                    onclick="exportarCsvHojeAdmin()"
+                    style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+                >
+                    Exportar CSV hoje
+                </button>
+            </div>
+        </div>
 
-                <div style="display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap;">
-                    <button type="button" onclick="gerarCodigoAleatorioQR()">
-                        Gerar Novo QR Code
-                    </button>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 22px;">
+            <div style="background: linear-gradient(145deg, #0b1729, #132847); border: 1px solid #3b82f6; border-radius: 12px; padding: 16px;">
+                <span style="font-size: 12px; color: #93c5fd; font-weight: 600;">Presentes na escola agora</span>
+                <div style="font-size: 28px; font-weight: 700; color: #ffffff; margin: 6px 0 2px;">${dados.presentesAgora}</div>
+                <span style="font-size: 11.5px; color: #94a3b8;">Entrada hoje sem saída</span>
+            </div>
 
-                    <button type="submit">
-                        Salvar QR Code Oficial
-                    </button>
+            <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
+                <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Entradas hoje</span>
+                <div style="font-size: 28px; font-weight: 700; color: #6ee7b7; margin: 6px 0 2px;">${dados.entradasHoje}</div>
+                <span style="font-size: 11.5px; color: #94a3b8;">${taxaEntrada}% da base cadastrada</span>
+            </div>
+
+            <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
+                <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Saídas hoje</span>
+                <div style="font-size: 28px; font-weight: 700; color: #fcd34d; margin: 6px 0 2px;">${dados.saidasHoje}</div>
+                <span style="font-size: 11.5px; color: #94a3b8;">Registros de saída do dia</span>
+            </div>
+
+            <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
+                <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Alunos cadastrados</span>
+                <div style="font-size: 28px; font-weight: 700; color: #60a5fa; margin: 6px 0 2px;">${dados.totalCadastrados}</div>
+                <span style="font-size: 11.5px; color: #94a3b8;">Total na base ativa</span>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px;">
+            <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                    <h3 style="margin: 0; font-size: 16px;">Últimas 5 movimentações</h3>
+                    <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 3px 8px; border-radius: 999px;">AO VIVO</span>
                 </div>
-            </form>
+                <div style="display: flex; flex-direction: column; gap: 10px;">
+                    ${feedHtml}
+                </div>
+            </div>
 
-            <p id="statusQrOficial" style="margin-top: 12px; font-weight: bold; color: #60a5fa;">
-                ${codigoAtual ? "✓ QR Code oficial configurado e ativo." : "⚠ Usando QR Code padrão até você salvar um novo."}
-            </p>
+            <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                    <h3 style="margin: 0; font-size: 16px;">Presença agora por turma</h3>
+                    <span style="font-size: 12px; color: #94a3b8;">Tempo real</span>
+                </div>
+                <div>
+                    ${turmasHtml}
+                </div>
+            </div>
         </div>
     `;
-
-    document.getElementById("formQrOficial").addEventListener("submit", async function (event) {
-        event.preventDefault();
-        const valor = document.getElementById("inputQrOficial").value.trim();
-        if (!valor) return;
-
-        localStorage.setItem("schoolcontrol_qr_oficial", valor);
-
-        if (window.supabaseAtivo && window.supabaseClient) {
-            try {
-                await window.supabaseClient.from("sc_config").upsert({
-                    chave: "qr_oficial",
-                    valor
-                });
-            } catch (erro) {
-                console.error("Erro ao salvar QR Code no Supabase:", erro);
-            }
-        }
-
-        document.getElementById("statusQrOficial").textContent =
-            "✓ QR Code oficial salvo e sincronizado!";
-        notificarSchoolControl("QR Code oficial atualizado e sincronizado!");
-    });
 }
 
-function gerarCodigoAleatorioQR() {
-    const campo = document.getElementById("inputQrOficial");
-    if (!campo) return;
+function exportarCsvHojeAdmin() {
+    const { movsHoje, hoje } = calcularMetricasDashboard();
 
-    const chaveSecreta = "SCHOOLCONTROL-" + crypto.randomUUID().toUpperCase();
-    const urlBase = window.location.href.replace(/index\.html.*$/, "").replace(/\/$/, "");
-    campo.value = `${urlBase}/qrcode.html?chave=${chaveSecreta}`;
+    if (movsHoje.length === 0) {
+        notificarSchoolControl("Não há movimentações hoje para exportar.", "erro");
+        return;
+    }
+
+    const escaparCSV = valor => `"${String(valor ?? "").replace(/"/g, '""')}"`;
+    const linhas = [
+        ["Aluno", "CPF", "Turma", "Movimentação", "Data e horário"],
+        ...movsHoje.map(item => [
+            item.nome,
+            item.cpf || "",
+            item.turma,
+            item.tipo,
+            new Date(item.dataHora || item.data_hora).toLocaleString("pt-BR")
+        ])
+    ];
+
+    const csv = "\uFEFF" + linhas.map(l => l.map(escaparCSV).join(";")).join("\n");
+    const arquivo = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(arquivo);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `schoolcontrol-hoje-${hoje}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    notificarSchoolControl("CSV de hoje exportado com sucesso!");
 }
 
 
@@ -649,7 +811,7 @@ function mostrarTelaAlunos() {
     atualizarListaAlunos();
 }
 
-async function cadastrarAluno(event) {
+function cadastrarAluno(event) {
     event.preventDefault();
 
     const nome = document.getElementById("nomeAluno").value.trim();
@@ -680,25 +842,9 @@ async function cadastrarAluno(event) {
         cpfLimpo
     };
 
-    if (window.supabaseAtivo && window.supabaseClient) {
-        try {
-            await window.supabaseClient.from("sc_alunos").insert({
-                cpf_limpo: cpfLimpo,
-                id: novoAluno.id,
-                nome: novoAluno.nome,
-                turma: novoAluno.turma,
-                cpf: novoAluno.cpf
-            });
-            await carregarDadosSupabase();
-        } catch (erro) {
-            console.error("Erro ao cadastrar aluno no Supabase:", erro);
-        }
-    } else {
-        alunos.push(novoAluno);
-        salvarAlunosLocal();
-        atualizarResumo();
-    }
-
+    alunos.push(novoAluno);
+    salvarAlunosLocal();
+    atualizarResumo();
     mostrarTelaAlunos();
     notificarSchoolControl("Aluno cadastrado com sucesso!");
 }
@@ -720,20 +866,6 @@ async function excluirAlunoCompleto(cpfLimpoOuId) {
 
     const cpfAlvo = limparCPF(aluno.cpfLimpo || aluno.cpf);
 
-    if (window.supabaseAtivo && window.supabaseClient) {
-        try {
-            if (cpfAlvo) {
-                await window.supabaseClient.from("sc_movimentacoes").delete().eq("cpf_limpo", cpfAlvo);
-                await window.supabaseClient.from("sc_alunos").delete().eq("cpf_limpo", cpfAlvo);
-            } else {
-                await window.supabaseClient.from("sc_movimentacoes").delete().eq("aluno_id", aluno.id);
-                await window.supabaseClient.from("sc_alunos").delete().eq("id", aluno.id);
-            }
-        } catch (erro) {
-            console.error("Erro ao excluir aluno no Supabase:", erro);
-        }
-    }
-
     alunos = alunos.filter(
         a => !(cpfAlvo ? limparCPF(a.cpfLimpo || a.cpf) === cpfAlvo : a.id === aluno.id)
     );
@@ -745,6 +877,7 @@ async function excluirAlunoCompleto(cpfLimpoOuId) {
     salvarMovimentacoesLocal();
     atualizarResumo();
 
+    if (telaAtualAdmin === "inicio") mostrarTelaInicio();
     if (telaAtualAdmin === "alunos") mostrarTelaAlunos();
     if (telaAtualAdmin === "historico") filtrarHistorico();
     if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
@@ -758,28 +891,20 @@ async function excluirTodosAlunos() {
 
     const aceitou = await confirmarAcaoSchoolControl({
         titulo: "Excluir todos os alunos?",
-        mensagem: "Essa ação removerá todos os alunos cadastrados e apagará todo o histórico da nuvem e do painel.",
+        mensagem: "Essa ação removerá todos os alunos cadastrados e apagará todo o histórico do painel.",
         textoConfirmar: "Excluir tudo",
         textoCancelar: "Cancelar"
     });
 
     if (!aceitou) return;
 
-    if (window.supabaseAtivo && window.supabaseClient) {
-        try {
-            await window.supabaseClient.from("sc_movimentacoes").delete().neq("id", "");
-            await window.supabaseClient.from("sc_alunos").delete().neq("cpf_limpo", "");
-        } catch (erro) {
-            console.error("Erro ao excluir todos os dados no Supabase:", erro);
-        }
-    }
-
     alunos = [];
     movimentacoes = [];
     salvarAlunosLocal();
     salvarMovimentacoesLocal();
     atualizarResumo();
-    mostrarTelaAlunos();
+    if (telaAtualAdmin === "inicio") mostrarTelaInicio();
+    else mostrarTelaAlunos();
     notificarSchoolControl("Todos os alunos e registros foram excluídos!");
 }
 
@@ -865,7 +990,7 @@ function mostrarTelaMovimentacao() {
     mostrarMovimentacoesRecentes();
 }
 
-async function registrarMovimentacao(event) {
+function registrarMovimentacao(event) {
     event.preventDefault();
     const tipo = event.submitter?.value;
     const alunoId = document.getElementById("alunoMovimentacao").value;
@@ -893,30 +1018,11 @@ async function registrarMovimentacao(event) {
         dia: hoje
     };
 
-    if (window.supabaseAtivo && window.supabaseClient) {
-        try {
-            await window.supabaseClient.from("sc_movimentacoes").upsert({
-                id: novoRegistro.id,
-                aluno_id: novoRegistro.alunoId,
-                cpf: novoRegistro.cpf,
-                cpf_limpo: novoRegistro.cpfLimpo,
-                nome: novoRegistro.nome,
-                turma: novoRegistro.turma,
-                tipo: novoRegistro.tipo,
-                data_hora: novoRegistro.dataHora,
-                dia: novoRegistro.dia
-            });
-            await carregarDadosSupabase();
-        } catch (erro) {
-            console.error("Erro ao registrar movimentação no Supabase:", erro);
-        }
-    } else {
-        movimentacoes.unshift(novoRegistro);
-        salvarMovimentacoesLocal();
-        atualizarResumo();
-        mostrarTelaMovimentacao();
-    }
-
+    movimentacoes = movimentacoes.filter(m => m.id !== novoRegistro.id);
+    movimentacoes.unshift(novoRegistro);
+    salvarMovimentacoesLocal();
+    atualizarResumo();
+    mostrarTelaMovimentacao();
     notificarSchoolControl(`${tipo} registrada com sucesso!`);
 }
 
@@ -1053,14 +1159,6 @@ async function excluirRegistroUnico(registroId) {
 
     if (!aceitou) return;
 
-    if (window.supabaseAtivo && window.supabaseClient) {
-        try {
-            await window.supabaseClient.from("sc_movimentacoes").delete().eq("id", registroId);
-        } catch (erro) {
-            console.error("Erro ao excluir registro no Supabase:", erro);
-        }
-    }
-
     movimentacoes = movimentacoes.filter(m => m.id !== registroId);
     salvarMovimentacoesLocal();
 
@@ -1078,18 +1176,6 @@ async function excluirRegistroUnico(registroId) {
         });
 
         if (removerAluno) {
-            if (window.supabaseAtivo && window.supabaseClient) {
-                try {
-                    if (cpfAlvo) {
-                        await window.supabaseClient.from("sc_alunos").delete().eq("cpf_limpo", cpfAlvo);
-                    } else if (registro.alunoId) {
-                        await window.supabaseClient.from("sc_alunos").delete().eq("id", registro.alunoId);
-                    }
-                } catch (erro) {
-                    console.error("Erro ao remover aluno no Supabase:", erro);
-                }
-            }
-
             alunos = alunos.filter(
                 a => !(cpfAlvo ? limparCPF(a.cpfLimpo || a.cpf) === cpfAlvo : a.id === registro.alunoId)
             );
@@ -1116,15 +1202,6 @@ async function limparHistorico() {
     });
 
     if (!aceitou) return;
-
-    if (window.supabaseAtivo && window.supabaseClient) {
-        try {
-            await window.supabaseClient.from("sc_movimentacoes").delete().neq("id", "");
-            await window.supabaseClient.from("sc_alunos").delete().neq("cpf_limpo", "");
-        } catch (erro) {
-            console.error("Erro ao limpar dados no Supabase:", erro);
-        }
-    }
 
     movimentacoes = [];
     alunos = [];

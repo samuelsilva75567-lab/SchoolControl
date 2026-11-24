@@ -1,5 +1,5 @@
 // ==========================================
-// SCHOOLCONTROL - QR CODE OFICIAL + SUPABASE + BLOQUEIO EM TEMPO REAL
+// SCHOOLCONTROL - QR CODE OFICIAL FIXO + SUPABASE + FALLBACK LOCAL
 // ==========================================
 
 const painelQrEscola = document.getElementById("painelQrEscola");
@@ -15,45 +15,29 @@ const TEMPO_MINIMO_ENTRE_REGISTROS_MS = 2 * 60 * 1000; // 2 minutos contra leitu
 let canalEscutaAluno = null;
 
 // ==========================================
-// 1. UTILITÁRIOS, VALIDAÇÃO OFICIAL DE CPF E CHAVE
+// 1. UTILITÁRIOS, VALIDAÇÃO OFICIAL DE CPF E CHAVE FIXA
 // ==========================================
 
 function extrairChave(texto) {
     const limpo = String(texto ?? "").trim();
     if (!limpo) return "";
 
-    try {
-        const url = new URL(limpo);
-        const chaveUrl = url.searchParams.get("chave");
-        if (chaveUrl) return chaveUrl.trim();
-    } catch {
-        // Texto direto
-    }
-
-    return limpo;
-}
-
-async function obterChaveOficialAtiva() {
-    if (window.supabaseAtivo && window.supabaseClient) {
+    if (limpo.includes("http://") || limpo.includes("https://") || limpo.includes("?")) {
         try {
-            const { data } = await window.supabaseClient
-                .from("sc_config")
-                .select("valor")
-                .eq("chave", "qr_oficial")
-                .maybeSingle();
-
-            if (data && data.valor) {
-                localStorage.setItem("schoolcontrol_qr_oficial", data.valor);
-                const extraida = extrairChave(data.valor);
-                if (extraida) return extraida;
+            const url = new URL(limpo, window.location.href);
+            const chaveParam =
+                url.searchParams.get("chave") ||
+                url.searchParams.get("token") ||
+                url.searchParams.get("qr");
+            if (chaveParam && chaveParam.trim()) {
+                return chaveParam.trim();
             }
-        } catch (erro) {
-            console.warn("Falha ao buscar chave oficial no Supabase:", erro);
+        } catch {
+            // Texto direto
         }
     }
 
-    const salvoLocal = (localStorage.getItem("schoolcontrol_qr_oficial") || "").trim();
-    return extrairChave(salvoLocal) || CHAVE_PADRAO_ESCOLA;
+    return limpo;
 }
 
 function escaparHTML(texto) {
@@ -165,7 +149,7 @@ function limparSessaoLocalAluno(cpfLimpo) {
 }
 
 // ==========================================
-// 2. DESENHO INSTANTÂNEO DO QR CODE NA TELA
+// 2. DESENHO DO QR CODE OFICIAL FIXO NA TELA
 // ==========================================
 
 function desenharCanvasOuImagemQR(linkCompleto) {
@@ -201,19 +185,12 @@ function desenharCanvasOuImagemQR(linkCompleto) {
     }
 
     if (badgeStatus) badgeStatus.textContent = "QR Code ativo";
-    if (statusLeitor) statusLeitor.textContent = "QR Code oficial pronto para leitura pelos alunos.";
+    if (statusLeitor) statusLeitor.textContent = "QR Code oficial fixo pronto para leitura pelos alunos.";
 }
 
-async function renderizarQrCodeOficial() {
+function renderizarQrCodeOficial() {
     const urlBase = window.location.origin + window.location.pathname;
-
-    const chaveLocal = extrairChave(localStorage.getItem("schoolcontrol_qr_oficial")) || CHAVE_PADRAO_ESCOLA;
-    desenharCanvasOuImagemQR(`${urlBase}?chave=${encodeURIComponent(chaveLocal)}`);
-
-    const chaveNuvem = await obterChaveOficialAtiva();
-    if (chaveNuvem && chaveNuvem !== chaveLocal) {
-        desenharCanvasOuImagemQR(`${urlBase}?chave=${encodeURIComponent(chaveNuvem)}`);
-    }
+    desenharCanvasOuImagemQR(`${urlBase}?chave=${encodeURIComponent(CHAVE_PADRAO_ESCOLA)}`);
 }
 
 // ==========================================
@@ -229,19 +206,16 @@ async function verificarAlunoAtivoNaNuvem(cpfLimpo) {
                 .eq("cpf_limpo", cpfLimpo)
                 .maybeSingle();
 
-            if (error) {
-                console.error("Erro ao consultar sc_alunos:", error);
-                return null;
+            if (!error && data) {
+                return data;
             }
-            return data || null;
         } catch (erro) {
-            console.error("Falha de rede ao consultar sc_alunos:", erro);
-            return null;
+            console.warn("Falha de rede ao consultar sc_alunos, usando local:", erro);
         }
     }
 
     const alunosLocais = JSON.parse(localStorage.getItem("schoolcontrol_alunos") || "[]");
-    return alunosLocais.find(a => limparCPF(a.cpf || a.cpf_limpo) === cpfLimpo) || null;
+    return alunosLocais.find(a => limparCPF(a.cpf || a.cpf_limpo || a.cpfLimpo) === cpfLimpo) || null;
 }
 
 function escutarExclusaoAlunoEmTempoReal(cpfLimpo) {
@@ -395,7 +369,6 @@ function solicitarIdentificacaoUnica(avisoExtra = "") {
 
         if (window.supabaseAtivo && window.supabaseClient) {
             try {
-                // Grava ou atualiza obrigatoriamente na tabela sc_alunos antes de liberar
                 const { data: salvoNuvem, error: erroSalvar } = await window.supabaseClient
                     .from("sc_alunos")
                     .upsert(
@@ -412,14 +385,8 @@ function solicitarIdentificacaoUnica(avisoExtra = "") {
                     .single();
 
                 if (erroSalvar) {
-                    erroBox.textContent = `Erro ao registrar no servidor: ${erroSalvar.message}`;
-                    erroBox.style.display = "block";
-                    btnSalvar.disabled = false;
-                    btnSalvar.textContent = "Salvar no Celular e Liberar";
-                    return;
-                }
-
-                if (salvoNuvem) {
+                    console.warn("Erro Supabase (seguindo em modo local):", erroSalvar);
+                } else if (salvoNuvem) {
                     alunoFinal = {
                         id: salvoNuvem.id,
                         nome: salvoNuvem.nome,
@@ -429,16 +396,12 @@ function solicitarIdentificacaoUnica(avisoExtra = "") {
                     };
                 }
             } catch (erro) {
-                erroBox.textContent = "Sem conexão com o servidor. Tente novamente.";
-                erroBox.style.display = "block";
-                btnSalvar.disabled = false;
-                btnSalvar.textContent = "Salvar no Celular e Liberar";
-                return;
+                console.warn("Falha de rede ao salvar no Supabase (seguindo em modo local):", erro);
             }
         }
 
         const alunosLocais = JSON.parse(localStorage.getItem("schoolcontrol_alunos") || "[]");
-        const filtrados = alunosLocais.filter(a => limparCPF(a.cpf || a.cpf_limpo || a.matricula) !== cpfLimpo);
+        const filtrados = alunosLocais.filter(a => limparCPF(a.cpf || a.cpf_limpo || a.cpfLimpo || a.matricula) !== cpfLimpo);
         filtrados.push(alunoFinal);
         localStorage.setItem("schoolcontrol_alunos", JSON.stringify(filtrados));
 
@@ -502,7 +465,7 @@ async function gravarMovimentacaoNuvemELocal(registro) {
                 dia: registro.dia
             });
         } catch (erro) {
-            console.error("Erro ao gravar movimentação no Supabase:", erro);
+            console.warn("Erro ao gravar movimentação no Supabase (salvo localmente):", erro);
         }
     }
 
@@ -521,7 +484,6 @@ async function liberarAcessoEmUmSegundo(perfilAluno, recemCadastrado = false) {
     const cpfLimpoAtual = limparCPF(perfilAluno.cpfLimpo || perfilAluno.cpf);
     let alunoAtivo = perfilAluno;
 
-    // Se não acabou de ser cadastrado neste instante, verifica se continua ativo no Supabase
     if (!recemCadastrado) {
         const encontrado = await verificarAlunoAtivoNaNuvem(cpfLimpoAtual);
         if (!encontrado) {
@@ -532,7 +494,6 @@ async function liberarAcessoEmUmSegundo(perfilAluno, recemCadastrado = false) {
         alunoAtivo = encontrado;
     }
 
-    // Inicia escuta em tempo real caso o admin remova o aluno enquanto a tela estiver aberta
     escutarExclusaoAlunoEmTempoReal(cpfLimpoAtual);
 
     const agora = new Date();
@@ -722,13 +683,12 @@ function exibirQrInvalido(motivo) {
 
 async function iniciarPaginaQr() {
     const params = new URLSearchParams(window.location.search);
-    const chaveNaUrl = params.get("chave");
+    const chaveBrutaUrl = params.get("chave") ?? params.get("token") ?? params.get("qr");
 
-    if (chaveNaUrl !== null) {
-        const chaveLimpa = chaveNaUrl.trim();
-        const chaveOficial = await obterChaveOficialAtiva();
+    if (chaveBrutaUrl !== null) {
+        const chaveLimpa = extrairChave(chaveBrutaUrl);
 
-        if (chaveLimpa !== chaveOficial) {
+        if (!chaveLimpa || chaveLimpa !== CHAVE_PADRAO_ESCOLA) {
             exibirQrInvalido("Este QR Code não é válido ou foi substituído.");
             return;
         }
@@ -746,7 +706,7 @@ async function iniciarPaginaQr() {
         return;
     }
 
-    await renderizarQrCodeOficial();
+    renderizarQrCodeOficial();
 }
 
 iniciarPaginaQr();
