@@ -149,7 +149,7 @@ function normalizarMovDoc(raw, docId = "") {
   const cpfLimpo = limparCPF(raw.cpfLimpo || raw.cpf_limpo || raw.cpf);
   const dia = raw.dia || dataDeHoje();
   return {
-    id: raw.id || docId,
+    id: docId || raw.id || "",
     alunoId: raw.alunoId || raw.aluno_id || "",
     cpf: formatarCPF(raw.cpf || cpfLimpo),
     cpfLimpo,
@@ -1089,7 +1089,7 @@ async function excluirAluno(cpfLimpoParam) {
   const confirmado = await confirmarAcaoSchoolControl({
     titulo: "Excluir aluno",
     mensagem: `Deseja realmente excluir ${aluno.nome} (${formatarCPF(cpfLimpo)})?`,
-    textoConfirmar: "Excluir aluno"
+    textoConfirmar: "Confirmar exclusão"
   });
   if (!confirmado) return;
 
@@ -1120,7 +1120,7 @@ async function excluirTodosAlunos() {
   const confirmado = await confirmarAcaoSchoolControl({
     titulo: "Excluir todos os alunos",
     mensagem: `Isso vai apagar todos os ${alunos.length} alunos cadastrados. Deseja continuar?`,
-    textoConfirmar: "Excluir todos"
+    textoConfirmar: "Confirmar exclusão"
   });
   if (!confirmado) return;
 
@@ -1286,15 +1286,24 @@ function mostrarHistorico() {
             <strong style="color: #f8fafc; font-size: 14px; display: block;">${escaparHTML(m.nome)}</strong>
             <span style="color: #94a3b8; font-size: 12.5px;">${escaparHTML(m.turma || "Sem turma")} • CPF: ${escaparHTML(m.cpf || "")} • ${escaparHTML(dataStr)}</span>
           </div>
-          <span style="
-            padding: 4px 10px;
-            border-radius: 999px;
-            font-size: 12px;
-            font-weight: 700;
-            background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"};
-            color: ${isEntrada ? "#6ee7b7" : "#fcd34d"};
-            border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};
-          ">${escaparHTML(m.tipo)}</span>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="
+              padding: 4px 10px;
+              border-radius: 999px;
+              font-size: 12px;
+              font-weight: 700;
+              background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"};
+              color: ${isEntrada ? "#6ee7b7" : "#fcd34d"};
+              border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};
+            ">${escaparHTML(m.tipo)}</span>
+            <button
+              type="button"
+              onclick="excluirMovimentacao('${escaparHTML(m.id)}')"
+              style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;"
+            >
+              Excluir
+            </button>
+          </div>
         </div>
       `;
     }).join("");
@@ -1305,19 +1314,104 @@ function mostrarHistorico() {
         <h2 style="margin-bottom: 4px;">Histórico de Movimentações</h2>
         <p style="font-size: 13.5px; color: #94a3b8;">Total de ${lista.length} registros.</p>
       </div>
-      <button
-        type="button"
-        onclick="exportarCsvCompleto()"
-        style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-      >
-        Exportar CSV completo
-      </button>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button
+          type="button"
+          onclick="exportarCsvCompleto()"
+          style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+        >
+          Exportar CSV completo
+        </button>
+        <button
+          type="button"
+          onclick="excluirHistoricoInteiro()"
+          style="background: rgba(220, 38, 38, 0.18); color: #fca5a5; border: 1px solid #ef4444; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
+        >
+          Excluir histórico inteiro
+        </button>
+      </div>
     </div>
 
     <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px;">
       ${linhasHtml}
     </div>
   `;
+}
+
+async function excluirMovimentacao(idDoc) {
+  const mov = movimentacoes.find(m => m.id === idDoc);
+  if (!mov) {
+    notificarSchoolControl("Movimentação não encontrada.", "erro");
+    return;
+  }
+
+  const confirmado = await confirmarAcaoSchoolControl({
+    titulo: `Excluir ${mov.tipo.toLowerCase()}`,
+    mensagem: `Deseja excluir o registro de ${mov.tipo} de ${mov.nome}?`,
+    textoConfirmar: "Confirmar exclusão"
+  });
+  if (!confirmado) return;
+
+  if (temFirestore()) {
+    try {
+      const { doc, deleteDoc } = window.firebaseFirestore;
+      await deleteDoc(doc(window.firebaseDB, COL_MOVIMENTACOES, idDoc));
+    } catch (erro) {
+      console.error("Erro ao excluir movimentação no Firestore:", erro);
+      notificarSchoolControl("Falha ao excluir no Firestore.", "erro");
+      return;
+    }
+  }
+
+  movimentacoes = movimentacoes.filter(m => m.id !== idDoc);
+  salvarMovimentacoesLocal();
+  atualizarResumo();
+  if (telaAtualAdmin === "historico") mostrarHistorico();
+  if (telaAtualAdmin === "inicio") mostrarTelaInicio();
+  notificarSchoolControl(`${mov.tipo} excluída com sucesso!`);
+}
+
+async function excluirHistoricoInteiro() {
+  if (movimentacoes.length === 0) {
+    notificarSchoolControl("Não há movimentações no histórico para excluir.", "erro");
+    return;
+  }
+
+  const primeiraConfirmacao = await confirmarAcaoSchoolControl({
+    titulo: "Excluir histórico inteiro",
+    mensagem: `Isso vai apagar todas as ${movimentacoes.length} entradas e saídas registradas no Firestore e no painel.`,
+    textoConfirmar: "Confirmar exclusão"
+  });
+  if (!primeiraConfirmacao) return;
+
+  const segundaConfirmacao = await confirmarAcaoSchoolControl({
+    titulo: "Confirmação final de exclusão",
+    mensagem: "Essa ação não pode ser desfeita. Confirma a exclusão definitiva de todo o histórico?",
+    textoConfirmar: "Confirmar exclusão"
+  });
+  if (!segundaConfirmacao) return;
+
+  if (temFirestore()) {
+    try {
+      const { collection, getDocs, doc, deleteDoc } = window.firebaseFirestore;
+      const snap = await getDocs(collection(window.firebaseDB, COL_MOVIMENTACOES));
+      for (const d of snap.docs) {
+        await deleteDoc(doc(window.firebaseDB, COL_MOVIMENTACOES, d.id));
+      }
+    } catch (erro) {
+      console.error("Erro ao excluir histórico inteiro no Firestore:", erro);
+      notificarSchoolControl("Falha ao limpar o histórico no Firestore.", "erro");
+      return;
+    }
+  }
+
+  movimentacoes = [];
+  salvarMovimentacoesLocal();
+  atualizarResumo();
+  if (telaAtualAdmin === "historico") mostrarHistorico();
+  if (telaAtualAdmin === "inicio") mostrarTelaInicio();
+  if (telaAtualAdmin === "relatorios") mostrarRelatorios();
+  notificarSchoolControl("Histórico inteiro excluído com sucesso!");
 }
 
 // ==========================================
