@@ -1,5 +1,5 @@
 // ==========================================
-// SCHOOLCONTROL - QR CODE OFICIAL FIXO + SUPABASE + FALLBACK LOCAL
+// SCHOOLCONTROL - QR CODE OFICIAL FIXO + FIRESTORE + FALLBACK LOCAL
 // ==========================================
 
 const painelQrEscola = document.getElementById("painelQrEscola");
@@ -12,7 +12,10 @@ const badgeStatus = document.getElementById("badgeStatus");
 const CHAVE_PADRAO_ESCOLA = "SCHOOLCONTROL-A30DC0FB-F9E9-467A-886D-542D9B820F67";
 const TEMPO_MINIMO_ENTRE_REGISTROS_MS = 2 * 60 * 1000; // 2 minutos contra leitura dupla
 
-let canalEscutaAluno = null;
+const COL_ALUNOS = "sc_alunos";
+const COL_MOVIMENTACOES = "sc_movimentacoes";
+
+let unsubAlunoAtual = null;
 
 // ==========================================
 // 1. UTILITÁRIOS, VALIDAÇÃO OFICIAL DE CPF E CHAVE FIXA
@@ -125,6 +128,27 @@ function emitirFeedbackSensorial() {
     }
 }
 
+function temFirestore() {
+    return Boolean(window.firebaseAtivo && window.firebaseDB && window.firebaseFirestore);
+}
+
+async function aguardarFirestore(timeoutMs = 3500) {
+    if (temFirestore()) return true;
+
+    return new Promise(resolve => {
+        const inicio = Date.now();
+        const timer = setInterval(() => {
+            if (temFirestore()) {
+                clearInterval(timer);
+                resolve(true);
+            } else if (Date.now() - inicio >= timeoutMs) {
+                clearInterval(timer);
+                resolve(false);
+            }
+        }, 100);
+    });
+}
+
 function limparSessaoLocalAluno(cpfLimpo) {
     localStorage.removeItem("schoolcontrol_aluno_dispositivo");
 
@@ -132,7 +156,7 @@ function limparSessaoLocalAluno(cpfLimpo) {
         const alunosLocais = JSON.parse(localStorage.getItem("schoolcontrol_alunos") || "[]");
         localStorage.setItem(
             "schoolcontrol_alunos",
-            JSON.stringify(alunosLocais.filter(a => limparCPF(a.cpf || a.cpf_limpo) !== cpfLimpo))
+            JSON.stringify(alunosLocais.filter(a => limparCPF(a.cpf || a.cpf_limpo || a.cpfLimpo) !== cpfLimpo))
         );
 
         const movsLocais = JSON.parse(localStorage.getItem("schoolcontrol_movimentacoes") || "[]");
@@ -142,9 +166,9 @@ function limparSessaoLocalAluno(cpfLimpo) {
         );
     }
 
-    if (canalEscutaAluno && window.supabaseClient) {
-        window.supabaseClient.removeChannel(canalEscutaAluno);
-        canalEscutaAluno = null;
+    if (unsubAlunoAtual) {
+        unsubAlunoAtual();
+        unsubAlunoAtual = null;
     }
 }
 
@@ -194,23 +218,27 @@ function renderizarQrCodeOficial() {
 }
 
 // ==========================================
-// 3. VERIFICAÇÃO NA NUVEM + ESCUTA EM TEMPO REAL
+// 3. VERIFICAÇÃO NO FIRESTORE + ESCUTA EM TEMPO REAL
 // ==========================================
 
 async function verificarAlunoAtivoNaNuvem(cpfLimpo) {
-    if (window.supabaseAtivo && window.supabaseClient) {
+    if (temFirestore()) {
         try {
-            const { data, error } = await window.supabaseClient
-                .from("sc_alunos")
-                .select("*")
-                .eq("cpf_limpo", cpfLimpo)
-                .maybeSingle();
-
-            if (!error && data) {
-                return data;
+            const { doc, getDoc } = window.firebaseFirestore;
+            const snap = await getDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
+            if (snap.exists()) {
+                const raw = snap.data() || {};
+                return {
+                    id: raw.id || snap.id,
+                    nome: raw.nome || "",
+                    turma: raw.turma || "",
+                    cpf: formatarCPF(raw.cpf || cpfLimpo),
+                    cpfLimpo: limparCPF(raw.cpf_limpo || raw.cpfLimpo || cpfLimpo)
+                };
             }
+            return null;
         } catch (erro) {
-            console.warn("Falha de rede ao consultar sc_alunos, usando local:", erro);
+            console.warn("Falha ao consultar sc_alunos no Firestore, usando local:", erro);
         }
     }
 
@@ -219,31 +247,26 @@ async function verificarAlunoAtivoNaNuvem(cpfLimpo) {
 }
 
 function escutarExclusaoAlunoEmTempoReal(cpfLimpo) {
-    if (!window.supabaseAtivo || !window.supabaseClient || !cpfLimpo) return;
+    if (!temFirestore() || !cpfLimpo) return;
 
-    if (canalEscutaAluno) {
-        window.supabaseClient.removeChannel(canalEscutaAluno);
-        canalEscutaAluno = null;
+    if (unsubAlunoAtual) {
+        unsubAlunoAtual();
+        unsubAlunoAtual = null;
     }
 
-    canalEscutaAluno = window.supabaseClient
-        .channel(`aluno-status-${cpfLimpo}`)
-        .on(
-            "postgres_changes",
-            {
-                event: "DELETE",
-                schema: "public",
-                table: "sc_alunos"
-            },
-            async () => {
-                const aindaExiste = await verificarAlunoAtivoNaNuvem(cpfLimpo);
-                if (!aindaExiste) {
-                    limparSessaoLocalAluno(cpfLimpo);
-                    solicitarIdentificacaoUnica("Seu cadastro foi removido pela administração. Preencha novamente para continuar.");
-                }
+    const { doc, onSnapshot } = window.firebaseFirestore;
+    unsubAlunoAtual = onSnapshot(
+        doc(window.firebaseDB, COL_ALUNOS, cpfLimpo),
+        snap => {
+            if (!snap.exists()) {
+                limparSessaoLocalAluno(cpfLimpo);
+                solicitarIdentificacaoUnica("Seu cadastro foi removido pela administração. Preencha novamente para continuar.");
             }
-        )
-        .subscribe();
+        },
+        erro => {
+            console.warn("Erro ao escutar status do aluno no Firestore:", erro);
+        }
+    );
 }
 
 // ==========================================
@@ -359,44 +382,26 @@ function solicitarIdentificacaoUnica(avisoExtra = "") {
         btnSalvar.disabled = true;
         btnSalvar.textContent = "Salvando cadastro...";
 
-        let alunoFinal = {
-            id: crypto.randomUUID(),
+        const alunoFinal = {
+            id: crypto?.randomUUID ? crypto.randomUUID() : cpfLimpo,
             nome,
             turma,
             cpf: cpfFormatado,
             cpfLimpo
         };
 
-        if (window.supabaseAtivo && window.supabaseClient) {
+        if (temFirestore()) {
             try {
-                const { data: salvoNuvem, error: erroSalvar } = await window.supabaseClient
-                    .from("sc_alunos")
-                    .upsert(
-                        {
-                            cpf_limpo: cpfLimpo,
-                            id: alunoFinal.id,
-                            nome: alunoFinal.nome,
-                            turma: alunoFinal.turma,
-                            cpf: alunoFinal.cpf
-                        },
-                        { onConflict: "cpf_limpo" }
-                    )
-                    .select()
-                    .single();
-
-                if (erroSalvar) {
-                    console.warn("Erro Supabase (seguindo em modo local):", erroSalvar);
-                } else if (salvoNuvem) {
-                    alunoFinal = {
-                        id: salvoNuvem.id,
-                        nome: salvoNuvem.nome,
-                        turma: salvoNuvem.turma,
-                        cpf: salvoNuvem.cpf,
-                        cpfLimpo: salvoNuvem.cpf_limpo
-                    };
-                }
+                const { doc, setDoc } = window.firebaseFirestore;
+                await setDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo), {
+                    id: alunoFinal.id,
+                    nome: alunoFinal.nome,
+                    turma: alunoFinal.turma,
+                    cpf: alunoFinal.cpf,
+                    cpf_limpo: cpfLimpo
+                }, { merge: true });
             } catch (erro) {
-                console.warn("Falha de rede ao salvar no Supabase (seguindo em modo local):", erro);
+                console.warn("Erro Firestore ao salvar aluno (seguindo em modo local):", erro);
             }
         }
 
@@ -423,24 +428,29 @@ function solicitarIdentificacaoUnica(avisoExtra = "") {
 // ==========================================
 
 async function buscarRegistrosHojeAluno(cpfLimpo, hoje) {
-    if (window.supabaseAtivo && window.supabaseClient) {
+    if (temFirestore()) {
         try {
-            const { data } = await window.supabaseClient
-                .from("sc_movimentacoes")
-                .select("*")
-                .eq("dia", hoje)
-                .eq("cpf_limpo", cpfLimpo);
-
-            if (Array.isArray(data)) {
-                return data.map(item => ({
+            const { collection, query, where, getDocs } = window.firebaseFirestore;
+            const q = query(
+                collection(window.firebaseDB, COL_MOVIMENTACOES),
+                where("dia", "==", hoje),
+                where("cpf_limpo", "==", cpfLimpo)
+            );
+            const snap = await getDocs(q);
+            const lista = [];
+            snap.forEach(d => {
+                const item = d.data() || {};
+                lista.push({
                     ...item,
+                    id: item.id || d.id,
                     alunoId: item.aluno_id || item.alunoId,
                     cpfLimpo: item.cpf_limpo || item.cpfLimpo,
                     dataHora: item.data_hora || item.dataHora
-                }));
-            }
+                });
+            });
+            return lista;
         } catch (erro) {
-            console.warn("Falha ao consultar movimentações no Supabase, usando local:", erro);
+            console.warn("Falha ao consultar movimentações no Firestore, usando local:", erro);
         }
     }
 
@@ -451,9 +461,12 @@ async function buscarRegistrosHojeAluno(cpfLimpo, hoje) {
 }
 
 async function gravarMovimentacaoNuvemELocal(registro) {
-    if (window.supabaseAtivo && window.supabaseClient) {
+    let gravouNuvem = false;
+
+    if (temFirestore()) {
         try {
-            await window.supabaseClient.from("sc_movimentacoes").upsert({
+            const { doc, setDoc } = window.firebaseFirestore;
+            await setDoc(doc(window.firebaseDB, COL_MOVIMENTACOES, registro.id), {
                 id: registro.id,
                 aluno_id: registro.alunoId,
                 cpf: registro.cpf,
@@ -464,8 +477,9 @@ async function gravarMovimentacaoNuvemELocal(registro) {
                 data_hora: registro.dataHora,
                 dia: registro.dia
             });
+            gravouNuvem = true;
         } catch (erro) {
-            console.warn("Erro ao gravar movimentação no Supabase (salvo localmente):", erro);
+            console.error("Erro ao gravar movimentação no Firestore:", erro);
         }
     }
 
@@ -473,6 +487,8 @@ async function gravarMovimentacaoNuvemELocal(registro) {
     const semDuplicado = locais.filter(m => m.id !== registro.id);
     semDuplicado.unshift(registro);
     localStorage.setItem("schoolcontrol_movimentacoes", JSON.stringify(semDuplicado));
+
+    return gravouNuvem;
 }
 
 async function liberarAcessoEmUmSegundo(perfilAluno, recemCadastrado = false) {
@@ -550,13 +566,15 @@ async function liberarAcessoEmUmSegundo(perfilAluno, recemCadastrado = false) {
             dia: hoje
         };
 
-        await gravarMovimentacaoNuvemELocal(registroSaida);
+        const gravouNuvem = await gravarMovimentacaoNuvemELocal(registroSaida);
         emitirFeedbackSensorial();
 
         renderizarCartaoLiberado({
             perfilAluno: alunoFormatado,
             estado: "saida_liberada",
-            subtexto: `Saída única do dia registrada às ${horario} (Entrada foi às ${formatarHoraCurta(entradaHoje.dataHora)}).`
+            subtexto: gravouNuvem
+                ? `Saída única do dia registrada às ${horario} (Entrada foi às ${formatarHoraCurta(entradaHoje.dataHora)}).`
+                : `Saída salva localmente às ${horario} (sem conexão com Firestore).`
         });
         return;
     }
@@ -573,13 +591,15 @@ async function liberarAcessoEmUmSegundo(perfilAluno, recemCadastrado = false) {
         dia: hoje
     };
 
-    await gravarMovimentacaoNuvemELocal(registroEntrada);
+    const gravouNuvem = await gravarMovimentacaoNuvemELocal(registroEntrada);
     emitirFeedbackSensorial();
 
     renderizarCartaoLiberado({
         perfilAluno: alunoFormatado,
         estado: "entrada_liberada",
-        subtexto: `Entrada única do dia liberada às ${horario}`
+        subtexto: gravouNuvem
+            ? `Entrada única do dia liberada às ${horario}`
+            : `Entrada salva localmente às ${horario} (sem conexão com Firestore)`
     });
 }
 
@@ -682,6 +702,8 @@ function exibirQrInvalido(motivo) {
 // ==========================================
 
 async function iniciarPaginaQr() {
+    await aguardarFirestore(3500);
+
     const params = new URLSearchParams(window.location.search);
     const chaveBrutaUrl = params.get("chave") ?? params.get("token") ?? params.get("qr");
 
