@@ -167,7 +167,7 @@ function normalizarMovDoc(raw, docId = "") {
 
 async function sincronizarCredenciaisFirestore() {
   if (!temFirestore()) return;
-  const { db } = { db: window.firebaseDB };
+  const db = window.firebaseDB;
   const { doc, getDoc, setDoc } = window.firebaseFirestore;
 
   try {
@@ -255,7 +255,6 @@ function iniciarEscutaFirestore() {
     }
   );
 
-  // Garante leitura inicial rápida mesmo antes do snapshot
   getDocs(collection(db, COL_ALUNOS)).then(() => {
     firestoreConectado = true;
     atualizarIndicadorNuvem();
@@ -907,3 +906,499 @@ function exportarCsvHojeAdmin() {
 
   notificarSchoolControl("CSV de hoje exportado com sucesso!");
 }
+
+// ==========================================
+// TELA DE ALUNOS
+// ==========================================
+
+function mostrarTelaAlunos() {
+  telaAtualAdmin = "alunos";
+  const area = document.getElementById("areaConteudo");
+  if (!area) return;
+
+  area.innerHTML = `
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
+      <div>
+        <h2 style="margin-bottom: 4px;">Gerenciar Alunos</h2>
+        <p style="font-size: 13.5px; color: #94a3b8;">Cadastre, pesquise ou remova alunos sincronizados com o Firestore.</p>
+      </div>
+      <button
+        type="button"
+        onclick="excluirTodosAlunos()"
+        style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+      >
+        Excluir todos os alunos
+      </button>
+    </div>
+
+    <form id="formCadastroAluno" style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px; margin-bottom: 20px;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+        <div>
+          <label style="display: block; font-size: 12px; color: #94a3b8; margin-bottom: 5px;">Nome completo</label>
+          <input id="nomeAluno" type="text" required placeholder="Ex: João Silva" style="width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc;">
+        </div>
+        <div>
+          <label style="display: block; font-size: 12px; color: #94a3b8; margin-bottom: 5px;">CPF</label>
+          <input id="cpfAluno" type="text" required maxlength="14" placeholder="000.000.000-00" style="width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc;">
+        </div>
+        <div>
+          <label style="display: block; font-size: 12px; color: #94a3b8; margin-bottom: 5px;">Turma</label>
+          <input id="turmaAluno" type="text" required placeholder="Ex: 3º Ano A" style="width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc;">
+        </div>
+      </div>
+      <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
+        <button type="submit" style="background: #2563eb; color: #fff; border: none; padding: 10px 18px; border-radius: 9px; font-size: 13.5px; font-weight: 700; cursor: pointer;">
+          + Salvar aluno
+        </button>
+      </div>
+    </form>
+
+    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+        <h3 style="margin: 0; font-size: 16px;">Lista de alunos (<span id="qtdListaAlunos">${alunos.length}</span>)</h3>
+        <input id="buscaAluno" type="text" placeholder="Buscar por nome, CPF ou turma..." style="padding: 8px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; min-width: 240px;">
+      </div>
+      <div id="listaAlunosContainer" style="display: flex; flex-direction: column; gap: 10px;"></div>
+    </div>
+  `;
+
+  const inputCpf = document.getElementById("cpfAluno");
+  inputCpf?.addEventListener("input", e => {
+    e.target.value = formatarCPF(e.target.value);
+  });
+
+  document.getElementById("buscaAluno")?.addEventListener("input", atualizarListaAlunos);
+  document.getElementById("formCadastroAluno")?.addEventListener("submit", cadastrarAluno);
+
+  atualizarListaAlunos();
+}
+
+function atualizarListaAlunos() {
+  const container = document.getElementById("listaAlunosContainer");
+  const qtd = document.getElementById("qtdListaAlunos");
+  const termo = (document.getElementById("buscaAluno")?.value || "").trim().toLowerCase();
+  if (!container) return;
+
+  const filtrados = alunos
+    .filter(a =>
+      a.nome.toLowerCase().includes(termo) ||
+      (a.turma || "").toLowerCase().includes(termo) ||
+      (a.cpf || "").includes(termo) ||
+      limparCPF(a.cpfLimpo || a.cpf).includes(limparCPF(termo))
+    )
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+  if (qtd) qtd.textContent = filtrados.length;
+
+  if (filtrados.length === 0) {
+    container.innerHTML = `<p style="color: #94a3b8; font-size: 13.5px;">Nenhum aluno encontrado.</p>`;
+    return;
+  }
+
+  container.innerHTML = filtrados.map(a => {
+    const cpfLimpo = limparCPF(a.cpfLimpo || a.cpf);
+    return `
+      <div style="
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: #080f1d;
+        border: 1px solid #1e2f48;
+      ">
+        <div>
+          <strong style="color: #f8fafc; font-size: 14.5px; display: block;">${escaparHTML(a.nome)}</strong>
+          <span style="color: #94a3b8; font-size: 12.5px;">CPF: ${escaparHTML(formatarCPF(cpfLimpo))} • Turma: ${escaparHTML(a.turma || "Sem turma")}</span>
+        </div>
+        <button
+          type="button"
+          onclick="excluirAluno('${escaparHTML(cpfLimpo)}')"
+          style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 7px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;"
+        >
+          Excluir
+        </button>
+      </div>
+    `;
+  }).join("");
+}
+
+async function cadastrarAluno(event) {
+  event.preventDefault();
+
+  const nome = document.getElementById("nomeAluno").value.trim();
+  const cpfRaw = document.getElementById("cpfAluno").value;
+  const turma = document.getElementById("turmaAluno").value.trim();
+  const cpfLimpo = limparCPF(cpfRaw);
+
+  if (!nome || !turma) {
+    notificarSchoolControl("Preencha o nome e a turma do aluno.", "erro");
+    return;
+  }
+
+  if (!validarCPF(cpfLimpo)) {
+    notificarSchoolControl("CPF inválido. Verifique os dígitos informados.", "erro");
+    return;
+  }
+
+  if (alunos.some(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo)) {
+    notificarSchoolControl("Já existe um aluno cadastrado com este CPF.", "erro");
+    return;
+  }
+
+  const novoAluno = {
+    id: (crypto?.randomUUID ? crypto.randomUUID() : cpfLimpo),
+    nome,
+    turma,
+    cpf: formatarCPF(cpfLimpo),
+    cpfLimpo
+  };
+
+  if (temFirestore()) {
+    try {
+      const { doc, setDoc } = window.firebaseFirestore;
+      await setDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo), {
+        id: novoAluno.id,
+        nome: novoAluno.nome,
+        turma: novoAluno.turma,
+        cpf: novoAluno.cpf,
+        cpf_limpo: cpfLimpo
+      }, { merge: true });
+    } catch (erro) {
+      console.error("Erro ao salvar aluno no Firestore:", erro);
+      notificarSchoolControl("Falha ao salvar no Firestore.", "erro");
+      return;
+    }
+  }
+
+  alunos.push(novoAluno);
+  salvarAlunosLocal();
+  atualizarResumo();
+  atualizarListaAlunos();
+  event.target.reset();
+  notificarSchoolControl(`Aluno ${nome} cadastrado com sucesso!`);
+}
+
+async function excluirAluno(cpfLimpoParam) {
+  const cpfLimpo = limparCPF(cpfLimpoParam);
+  const aluno = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
+  if (!aluno) return;
+
+  const confirmado = await confirmarAcaoSchoolControl({
+    titulo: "Excluir aluno",
+    mensagem: `Deseja realmente excluir ${aluno.nome} (${formatarCPF(cpfLimpo)})?`,
+    textoConfirmar: "Excluir aluno"
+  });
+  if (!confirmado) return;
+
+  if (temFirestore()) {
+    try {
+      const { doc, deleteDoc } = window.firebaseFirestore;
+      await deleteDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
+    } catch (erro) {
+      console.error("Erro ao excluir aluno no Firestore:", erro);
+      notificarSchoolControl("Falha ao excluir no Firestore.", "erro");
+      return;
+    }
+  }
+
+  alunos = alunos.filter(a => limparCPF(a.cpfLimpo || a.cpf) !== cpfLimpo);
+  salvarAlunosLocal();
+  atualizarResumo();
+  atualizarListaAlunos();
+  notificarSchoolControl("Aluno excluído com sucesso!");
+}
+
+async function excluirTodosAlunos() {
+  if (alunos.length === 0) {
+    notificarSchoolControl("Não há alunos para excluir.", "erro");
+    return;
+  }
+
+  const confirmado = await confirmarAcaoSchoolControl({
+    titulo: "Excluir todos os alunos",
+    mensagem: `Isso vai apagar todos os ${alunos.length} alunos cadastrados. Deseja continuar?`,
+    textoConfirmar: "Excluir todos"
+  });
+  if (!confirmado) return;
+
+  if (temFirestore()) {
+    try {
+      const { doc, deleteDoc } = window.firebaseFirestore;
+      for (const a of alunos) {
+        const cpfLimpo = limparCPF(a.cpfLimpo || a.cpf);
+        if (cpfLimpo) {
+          await deleteDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
+        }
+      }
+    } catch (erro) {
+      console.error("Erro ao excluir todos os alunos no Firestore:", erro);
+      notificarSchoolControl("Falha ao excluir todos no Firestore.", "erro");
+      return;
+    }
+  }
+
+  alunos = [];
+  salvarAlunosLocal();
+  atualizarResumo();
+  atualizarListaAlunos();
+  notificarSchoolControl("Todos os alunos foram excluídos!");
+}
+
+// ==========================================
+// TELA DE ENTRADA / SAÍDA MANUAL
+// ==========================================
+
+function mostrarTelaMovimentacao() {
+  telaAtualAdmin = "entrada";
+  const area = document.getElementById("areaConteudo");
+  if (!area) return;
+
+  const opcoes = alunos
+    .slice()
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+    .map(a => `<option value="${escaparHTML(limparCPF(a.cpfLimpo || a.cpf))}">${escaparHTML(a.nome)} — ${escaparHTML(a.turma)} (${escaparHTML(formatarCPF(a.cpfLimpo || a.cpf))})</option>`)
+    .join("");
+
+  area.innerHTML = `
+    <div style="margin-bottom: 18px;">
+      <h2 style="margin-bottom: 4px;">Registrar Entrada / Saída Manual</h2>
+      <p style="font-size: 13.5px; color: #94a3b8;">Selecione o aluno e o tipo de movimentação para gravar em tempo real.</p>
+    </div>
+
+    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 20px; max-width: 640px;">
+      ${alunos.length === 0 ? `
+        <p style="color: #94a3b8; font-size: 14px;">Cadastre pelo menos um aluno antes de registrar movimentações.</p>
+      ` : `
+        <div style="margin-bottom: 16px;">
+          <label style="display: block; font-size: 12.5px; color: #94a3b8; margin-bottom: 6px;">Selecione o aluno</label>
+          <select id="selectAlunoMov" style="width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc;">
+            ${opcoes}
+          </select>
+        </div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button
+            type="button"
+            onclick="registrarMovimentacaoManual('Entrada')"
+            style="flex: 1; background: #059669; color: #fff; border: 1px solid #10b981; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;"
+          >
+            Registrar Entrada
+          </button>
+          <button
+            type="button"
+            onclick="registrarMovimentacaoManual('Saída')"
+            style="flex: 1; background: #d97706; color: #fff; border: 1px solid #f59e0b; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;"
+          >
+            Registrar Saída
+          </button>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+async function registrarMovimentacaoManual(tipo) {
+  const select = document.getElementById("selectAlunoMov");
+  const cpfLimpo = limparCPF(select?.value);
+  const aluno = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
+
+  if (!aluno) {
+    notificarSchoolControl("Selecione um aluno válido.", "erro");
+    return;
+  }
+
+  const agora = new Date();
+  const dia = dataDeHoje();
+  const idDoc = `${dia}_${cpfLimpo}_${tipo}_${agora.getTime()}`;
+
+  const novaMov = {
+    id: idDoc,
+    alunoId: aluno.id || cpfLimpo,
+    cpf: formatarCPF(cpfLimpo),
+    cpfLimpo,
+    nome: aluno.nome,
+    turma: aluno.turma,
+    tipo,
+    dataHora: agora.toISOString(),
+    dia
+  };
+
+  if (temFirestore()) {
+    try {
+      const { doc, setDoc } = window.firebaseFirestore;
+      await setDoc(doc(window.firebaseDB, COL_MOVIMENTACOES, idDoc), {
+        id: idDoc,
+        aluno_id: novaMov.alunoId,
+        cpf: novaMov.cpf,
+        cpf_limpo: cpfLimpo,
+        nome: novaMov.nome,
+        turma: novaMov.turma,
+        tipo: novaMov.tipo,
+        data_hora: novaMov.dataHora,
+        dia: novaMov.dia
+      });
+    } catch (erro) {
+      console.error("Erro ao registrar movimentação no Firestore:", erro);
+      notificarSchoolControl("Falha ao registrar no Firestore.", "erro");
+      return;
+    }
+  }
+
+  movimentacoes.unshift(novaMov);
+  salvarMovimentacoesLocal();
+  atualizarResumo();
+  notificarSchoolControl(`${tipo} de ${aluno.nome} registrada!`);
+}
+
+// ==========================================
+// TELA DE HISTÓRICO
+// ==========================================
+
+function mostrarHistorico() {
+  telaAtualAdmin = "historico";
+  const area = document.getElementById("areaConteudo");
+  if (!area) return;
+
+  const lista = [...movimentacoes].sort(
+    (a, b) => new Date(b.dataHora || b.data_hora) - new Date(a.dataHora || a.data_hora)
+  );
+
+  const linhasHtml = lista.length === 0
+    ? `<p style="color: #94a3b8; font-size: 13.5px;">Nenhuma movimentação registrada.</p>`
+    : lista.map(m => {
+      const isEntrada = m.tipo === "Entrada";
+      const dataStr = new Date(m.dataHora || m.data_hora).toLocaleString("pt-BR");
+      return `
+        <div style="
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 10px;
+          padding: 12px 14px;
+          border-radius: 10px;
+          background: #080f1d;
+          border: 1px solid #1e2f48;
+        ">
+          <div>
+            <strong style="color: #f8fafc; font-size: 14px; display: block;">${escaparHTML(m.nome)}</strong>
+            <span style="color: #94a3b8; font-size: 12.5px;">${escaparHTML(m.turma || "Sem turma")} • CPF: ${escaparHTML(m.cpf || "")} • ${escaparHTML(dataStr)}</span>
+          </div>
+          <span style="
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"};
+            color: ${isEntrada ? "#6ee7b7" : "#fcd34d"};
+            border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};
+          ">${escaparHTML(m.tipo)}</span>
+        </div>
+      `;
+    }).join("");
+
+  area.innerHTML = `
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
+      <div>
+        <h2 style="margin-bottom: 4px;">Histórico de Movimentações</h2>
+        <p style="font-size: 13.5px; color: #94a3b8;">Total de ${lista.length} registros.</p>
+      </div>
+      <button
+        type="button"
+        onclick="exportarCsvCompleto()"
+        style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+      >
+        Exportar CSV completo
+      </button>
+    </div>
+
+    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px;">
+      ${linhasHtml}
+    </div>
+  `;
+}
+
+// ==========================================
+// TELA DE RELATÓRIOS
+// ==========================================
+
+function mostrarRelatorios() {
+  telaAtualAdmin = "relatorios";
+  const area = document.getElementById("areaConteudo");
+  if (!area) return;
+
+  const dados = calcularMetricasDashboard();
+
+  area.innerHTML = `
+    <div style="margin-bottom: 18px;">
+      <h2 style="margin-bottom: 4px;">Relatórios</h2>
+      <p style="font-size: 13.5px; color: #94a3b8;">Exporte os dados do dia ou o histórico completo em CSV.</p>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;">
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
+        <h3 style="margin: 0 0 6px; font-size: 16px;">Movimentações de hoje</h3>
+        <p style="color: #94a3b8; font-size: 13px; margin-bottom: 14px;">${dados.movsHoje.length} registro(s) encontrados para ${escaparHTML(dados.hojeBR)}.</p>
+        <button
+          type="button"
+          onclick="exportarCsvHojeAdmin()"
+          style="background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
+        >
+          Baixar CSV de hoje
+        </button>
+      </div>
+
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
+        <h3 style="margin: 0 0 6px; font-size: 16px;">Histórico completo</h3>
+        <p style="color: #94a3b8; font-size: 13px; margin-bottom: 14px;">${movimentacoes.length} registro(s) no total.</p>
+        <button
+          type="button"
+          onclick="exportarCsvCompleto()"
+          style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
+        >
+          Baixar CSV completo
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function exportarCsvCompleto() {
+  if (movimentacoes.length === 0) {
+    notificarSchoolControl("Não há movimentações para exportar.", "erro");
+    return;
+  }
+
+  const escaparCSV = valor => `"${String(valor ?? "").replace(/"/g, '""')}"`;
+  const linhas = [
+    ["Aluno", "CPF", "Turma", "Movimentação", "Data e horário"],
+    ...movimentacoes.map(item => [
+      item.nome,
+      item.cpf || "",
+      item.turma,
+      item.tipo,
+      new Date(item.dataHora || item.data_hora).toLocaleString("pt-BR")
+    ])
+  ];
+
+  const csv = "\uFEFF" + linhas.map(l => l.map(escaparCSV).join(";")).join("\n");
+  const arquivo = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(arquivo);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `schoolcontrol-completo-${dataDeHoje()}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+
+  notificarSchoolControl("CSV completo exportado com sucesso!");
+}
+
+// ==========================================
+// INICIALIZAÇÃO
+// ==========================================
+
+document.addEventListener("DOMContentLoaded", verificarSessaoAdmin);
