@@ -786,7 +786,7 @@ function calcularMetricasDashboard() {
 }
 
 // ==========================================
-// TELA INÍCIO (RESUMO RÁPIDO E LIMPO)
+// TELA INÍCIO (LIMPA, SEM BLOCO EXTRA)
 // ==========================================
 
 function mostrarTelaInicio() {
@@ -794,57 +794,7 @@ function mostrarTelaInicio() {
   const area = document.getElementById("areaConteudo");
   if (!area) return;
 
-  const dados = calcularMetricasDashboard();
-
-  area.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 18px;">
-      <div>
-        <h2 style="margin-bottom: 4px;">Visão Rápida</h2>
-        <p style="font-size: 13.5px; color: #94a3b8;">
-          Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • ${dados.presentesAgora} aluno(s) presentes agora
-        </p>
-      </div>
-      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-        <button
-          type="button"
-          onclick="abrirTela('alunos')"
-          style="background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
-        >
-          + Cadastrar aluno
-        </button>
-        <button
-          type="button"
-          onclick="abrirTela('entrada')"
-          style="background: #0b1729; color: #e2e8f0; border: 1px solid #29415f; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-        >
-          Entrada / Saída manual
-        </button>
-        <button
-          type="button"
-          onclick="exportarCsvHojeAdmin()"
-          style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-        >
-          Exportar CSV hoje
-        </button>
-      </div>
-    </div>
-
-    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-      <div>
-        <h3 style="margin: 0 0 4px; font-size: 16px; color: #f8fafc;">Análise detalhada da escola</h3>
-        <p style="margin: 0; font-size: 13.5px; color: #94a3b8;">
-          Clique em <strong>Dashboard</strong> na barra superior para acompanhar métricas por turma, horário de pico, lista de presentes e filtros ao vivo.
-        </p>
-      </div>
-      <button
-        type="button"
-        onclick="abrirTela('dashboard')"
-        style="background: rgba(37, 99, 235, 0.16); color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 16px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
-      >
-        Abrir Dashboard →
-      </button>
-    </div>
-  `;
+  area.innerHTML = "";
 }
 
 // ==========================================
@@ -1596,13 +1546,6 @@ function mostrarHistorico() {
         <p style="font-size: 13.5px; color: #94a3b8;">Total de ${lista.length} registros.</p>
       </div>
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-        <button
-          type="button"
-          onclick="exportarCsvCompleto()"
-          style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-        >
-          Exportar CSV completo
-        </button>
         <button
           type="button"
           onclick="excluirHistoricoInteiro()"
