@@ -808,13 +808,6 @@ function mostrarTelaInicio() {
         </button>
         <button
           type="button"
-          onclick="abrirPaginaQrCode()"
-          style="background: #0b1729; color: #6ee7b7; border: 1px solid #10b981; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-        >
-          Abrir tela do QR ↗
-        </button>
-        <button
-          type="button"
           onclick="exportarCsvHojeAdmin()"
           style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
         >
