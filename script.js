@@ -669,7 +669,7 @@ function atualizarBotoesAtivos(tela) {
 function controlarVisibilidadeResumo(tela) {
   const resumo = document.querySelector(".resumo");
   if (!resumo) return;
-  resumo.style.display = tela === "dashboard" ? "none" : "";
+  resumo.style.display = tela === "historico" ? "" : "none";
 }
 
 function abrirTela(tela) {
