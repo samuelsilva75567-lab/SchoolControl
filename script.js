@@ -199,7 +199,6 @@ function atualizarTelaAtiva() {
   else if (telaAtualAdmin === "alunos") atualizarListaAlunos();
   else if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
   else if (telaAtualAdmin === "historico") mostrarHistorico();
-  else if (telaAtualAdmin === "relatorios") mostrarRelatorios();
 }
 
 function iniciarEscutaFirestore() {
@@ -686,7 +685,6 @@ function abrirTela(tela) {
   else if (tela === "alunos") mostrarTelaAlunos();
   else if (tela === "entrada") mostrarTelaMovimentacao();
   else if (tela === "historico") mostrarHistorico();
-  else if (tela === "relatorios") mostrarRelatorios();
 }
 
 // ==========================================
@@ -1013,7 +1011,7 @@ function mostrarTelaDashboard() {
       <div>
         <h2 style="margin-bottom: 4px;">Dashboard Operacional</h2>
         <p style="font-size: 13.5px; color: #94a3b8;">
-          Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • Horário de pico: <strong>${escaparHTML(dados.picoHorario)}</strong>${dados.picoQtd > 0 ? ` (${dados.picoQtd} reg.)` : ""} • Sincronização em tempo real
+          Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • Horário de pico: <strong>${escaparHTML(dados.picoHorario)}</strong>${dados.picoQtd > 0 ? ` (${dados.picoQtd} reg.)` : ""} • ${dados.movsHoje.length} hoje / ${movimentacoes.length} no total
         </p>
       </div>
 
@@ -1037,7 +1035,14 @@ function mostrarTelaDashboard() {
           onclick="exportarCsvHojeAdmin()"
           style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
         >
-          Exportar CSV hoje
+          Baixar CSV hoje (${dados.movsHoje.length})
+        </button>
+        <button
+          type="button"
+          onclick="exportarCsvCompleto()"
+          style="background: #0b1729; color: #cbd5e1; border: 1px solid #334155; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+        >
+          Baixar CSV completo (${movimentacoes.length})
         </button>
       </div>
     </div>
@@ -1685,51 +1690,6 @@ async function excluirHistoricoInteiro() {
   atualizarResumo();
   atualizarTelaAtiva();
   notificarSchoolControl("Histórico inteiro excluído com sucesso!");
-}
-
-// ==========================================
-// TELA DE RELATÓRIOS
-// ==========================================
-
-function mostrarRelatorios() {
-  telaAtualAdmin = "relatorios";
-  const area = document.getElementById("areaConteudo");
-  if (!area) return;
-
-  const dados = calcularMetricasDashboard();
-
-  area.innerHTML = `
-    <div style="margin-bottom: 18px;">
-      <h2 style="margin-bottom: 4px;">Relatórios</h2>
-      <p style="font-size: 13.5px; color: #94a3b8;">Exporte os dados do dia ou o histórico completo em CSV.</p>
-    </div>
-
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;">
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
-        <h3 style="margin: 0 0 6px; font-size: 16px;">Movimentações de hoje</h3>
-        <p style="color: #94a3b8; font-size: 13px; margin-bottom: 14px;">${dados.movsHoje.length} registro(s) encontrados para ${escaparHTML(dados.hojeBR)}.</p>
-        <button
-          type="button"
-          onclick="exportarCsvHojeAdmin()"
-          style="background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
-        >
-          Baixar CSV de hoje
-        </button>
-      </div>
-
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
-        <h3 style="margin: 0 0 6px; font-size: 16px;">Histórico completo</h3>
-        <p style="color: #94a3b8; font-size: 13px; margin-bottom: 14px;">${movimentacoes.length} registro(s) no total.</p>
-        <button
-          type="button"
-          onclick="exportarCsvCompleto()"
-          style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
-        >
-          Baixar CSV completo
-        </button>
-      </div>
-    </div>
-  `;
 }
 
 function exportarCsvCompleto() {
