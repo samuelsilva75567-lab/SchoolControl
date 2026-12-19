@@ -449,7 +449,7 @@ function atualizarIndicadorNuvem() {
   if (!badge) return;
 
   if (firestoreConectado || temFirestore()) {
-    badge.textContent = "● Firebase Firestore ativo (tempo real)";
+    badge.textContent = "● Firebase";
     badge.style.background = "rgba(16, 185, 129, 0.15)";
     badge.style.color = "#6ee7b7";
     badge.style.borderColor = "#10b981";
