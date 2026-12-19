@@ -17,6 +17,12 @@ let unsubAlunos = null;
 let unsubMovimentacoes = null;
 let firestoreConectado = false;
 
+// Estado dos filtros do Dashboard
+let filtroDashboardBusca = "";
+let filtroDashboardTipo = "todos";
+let filtroDashboardTurma = "todas";
+let limiteFeedDashboard = 10;
+
 try {
   alunos = JSON.parse(localStorage.getItem("schoolcontrol_alunos")) || [];
   movimentacoes = JSON.parse(localStorage.getItem("schoolcontrol_movimentacoes")) || [];
@@ -187,6 +193,15 @@ async function sincronizarCredenciaisFirestore() {
   }
 }
 
+function atualizarTelaAtiva() {
+  if (telaAtualAdmin === "inicio") mostrarTelaInicio();
+  else if (telaAtualAdmin === "dashboard") mostrarTelaDashboard();
+  else if (telaAtualAdmin === "alunos") atualizarListaAlunos();
+  else if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
+  else if (telaAtualAdmin === "historico") mostrarHistorico();
+  else if (telaAtualAdmin === "relatorios") mostrarRelatorios();
+}
+
 function iniciarEscutaFirestore() {
   if (!temFirestore()) {
     firestoreConectado = false;
@@ -216,9 +231,7 @@ function iniciarEscutaFirestore() {
       alunos = listaNuvem;
       salvarAlunosLocal();
       atualizarResumo();
-      if (telaAtualAdmin === "alunos") atualizarListaAlunos();
-      if (telaAtualAdmin === "inicio") mostrarTelaInicio();
-      if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
+      atualizarTelaAtiva();
     },
     erro => {
       console.warn("Erro no listener de alunos do Firestore:", erro);
@@ -243,10 +256,7 @@ function iniciarEscutaFirestore() {
       movimentacoes = movsNuvem;
       salvarMovimentacoesLocal();
       atualizarResumo();
-      if (telaAtualAdmin === "inicio") mostrarTelaInicio();
-      if (telaAtualAdmin === "historico") mostrarHistorico();
-      if (telaAtualAdmin === "relatorios") mostrarRelatorios();
-      if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
+      atualizarTelaAtiva();
     },
     erro => {
       console.warn("Erro no listener de movimentações do Firestore:", erro);
@@ -503,7 +513,7 @@ function verificarSessaoAdmin() {
     iniciarEscutaFirestore();
     atualizarIndicadorNuvem();
     atualizarResumo();
-    mostrarTelaInicio();
+    abrirTela("inicio");
   } else {
     telaLogin.style.display = "flex";
     painel.style.display = "none";
@@ -629,7 +639,7 @@ document.getElementById("formDefinirNovaSenha")?.addEventListener("submit", asyn
 });
 
 // ==========================================
-// CONTADORES E NAVEGAÇÃO
+// CONTADORES, ESTADO DA BARRA E NAVEGAÇÃO
 // ==========================================
 
 function atualizarResumo() {
@@ -645,12 +655,34 @@ function atualizarResumo() {
   if (totalSaidas) totalSaidas.textContent = registrosHoje.filter(item => item.tipo === "Saída").length;
 }
 
+function atualizarBotoesAtivos(tela) {
+  const btnDash = document.getElementById("btnAbrirDashboardTopo");
+  if (btnDash) {
+    btnDash.classList.toggle("ativo", tela === "dashboard");
+  }
+
+  document.querySelectorAll(".admin-nav button").forEach(btn => {
+    const onclickAttr = btn.getAttribute("onclick") || "";
+    btn.classList.toggle("ativo", onclickAttr.includes(`'${tela}'`));
+  });
+}
+
+function controlarVisibilidadeResumo(tela) {
+  const resumo = document.querySelector(".resumo");
+  if (!resumo) return;
+  resumo.style.display = tela === "dashboard" ? "none" : "";
+}
+
 function abrirTela(tela) {
   telaAtualAdmin = tela;
   const area = document.getElementById("areaConteudo");
   if (!area) return;
 
+  atualizarBotoesAtivos(tela);
+  controlarVisibilidadeResumo(tela);
+
   if (tela === "inicio") mostrarTelaInicio();
+  else if (tela === "dashboard") mostrarTelaDashboard();
   else if (tela === "alunos") mostrarTelaAlunos();
   else if (tela === "entrada") mostrarTelaMovimentacao();
   else if (tela === "historico") mostrarHistorico();
@@ -658,7 +690,7 @@ function abrirTela(tela) {
 }
 
 // ==========================================
-// TELA INICIAL - DASHBOARD OPERACIONAL
+// CÁLCULOS DE MÉTRICAS DO DASHBOARD
 // ==========================================
 
 function calcularMetricasDashboard() {
@@ -671,50 +703,93 @@ function calcularMetricasDashboard() {
   );
 
   const estadoPorAluno = {};
+  const contagemHoras = {};
   let entradasHoje = 0;
   let saidasHoje = 0;
 
   ordenadas.forEach(m => {
     const chave = limparCPF(m.cpfLimpo || m.cpf_limpo || m.cpf) || m.alunoId || m.aluno_id || m.nome;
+    const dataObj = new Date(m.dataHora || m.data_hora);
+    const horaCheia = `${String(dataObj.getHours()).padStart(2, "0")}:00`;
+    contagemHoras[horaCheia] = (contagemHoras[horaCheia] || 0) + 1;
+
     if (m.tipo === "Entrada") {
       entradasHoje++;
-      estadoPorAluno[chave] = { presente: true, turma: m.turma || "Sem turma" };
+      estadoPorAluno[chave] = {
+        presente: true,
+        saiu: false,
+        nome: m.nome,
+        turma: m.turma || "Sem turma",
+        cpf: m.cpf || "",
+        ultimaHora: dataObj
+      };
     } else if (m.tipo === "Saída") {
       saidasHoje++;
-      estadoPorAluno[chave] = { presente: false, turma: m.turma || "Sem turma" };
+      estadoPorAluno[chave] = {
+        presente: false,
+        saiu: true,
+        nome: m.nome,
+        turma: m.turma || "Sem turma",
+        cpf: m.cpf || "",
+        ultimaHora: dataObj
+      };
     }
   });
 
-  const presentesAgora = Object.values(estadoPorAluno).filter(item => item.presente).length;
+  const listaPresentes = Object.values(estadoPorAluno)
+    .filter(item => item.presente)
+    .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR"));
+
+  const presentesAgora = listaPresentes.length;
+  const jaSairamHoje = Object.values(estadoPorAluno).filter(item => item.saiu).length;
+  const totalCadastrados = alunos.length;
+  const comRegistroHoje = Object.keys(estadoPorAluno).length;
+  const semRegistroHoje = Math.max(0, totalCadastrados - comRegistroHoje);
+
+  let picoHorario = "—";
+  let picoQtd = 0;
+  Object.entries(contagemHoras).forEach(([hora, qtd]) => {
+    if (qtd > picoQtd) {
+      picoQtd = qtd;
+      picoHorario = hora;
+    }
+  });
 
   const porTurma = {};
   alunos.forEach(aluno => {
     const turma = (aluno.turma || "Sem turma").trim();
-    if (!porTurma[turma]) porTurma[turma] = { total: 0, presentes: 0 };
+    if (!porTurma[turma]) {
+      porTurma[turma] = { total: 0, presentes: 0, sairam: 0, ausentes: 0 };
+    }
     porTurma[turma].total++;
 
     const chave = limparCPF(aluno.cpfLimpo || aluno.cpf) || aluno.id || aluno.nome;
-    if (estadoPorAluno[chave]?.presente) {
-      porTurma[turma].presentes++;
-    }
+    const st = estadoPorAluno[chave];
+    if (st?.presente) porTurma[turma].presentes++;
+    else if (st?.saiu) porTurma[turma].sairam++;
+    else porTurma[turma].ausentes++;
   });
-
-  const ultimas5 = [...movimentacoes]
-    .sort((a, b) => new Date(b.dataHora || b.data_hora) - new Date(a.dataHora || a.data_hora))
-    .slice(0, 5);
 
   return {
     hoje,
     hojeBR,
     movsHoje,
     presentesAgora,
+    listaPresentes,
+    jaSairamHoje,
+    semRegistroHoje,
     entradasHoje,
     saidasHoje,
-    totalCadastrados: alunos.length,
-    porTurma,
-    ultimas5
+    totalCadastrados,
+    picoHorario,
+    picoQtd,
+    porTurma
   };
 }
+
+// ==========================================
+// TELA INÍCIO (RESUMO RÁPIDO E LIMPO)
+// ==========================================
 
 function mostrarTelaInicio() {
   telaAtualAdmin = "inicio";
@@ -722,18 +797,196 @@ function mostrarTelaInicio() {
   if (!area) return;
 
   const dados = calcularMetricasDashboard();
+
+  area.innerHTML = `
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 18px;">
+      <div>
+        <h2 style="margin-bottom: 4px;">Visão Rápida</h2>
+        <p style="font-size: 13.5px; color: #94a3b8;">
+          Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • ${dados.presentesAgora} aluno(s) presentes agora
+        </p>
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button
+          type="button"
+          onclick="abrirTela('alunos')"
+          style="background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
+        >
+          + Cadastrar aluno
+        </button>
+        <button
+          type="button"
+          onclick="abrirTela('entrada')"
+          style="background: #0b1729; color: #e2e8f0; border: 1px solid #29415f; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+        >
+          Entrada / Saída manual
+        </button>
+        <button
+          type="button"
+          onclick="exportarCsvHojeAdmin()"
+          style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+        >
+          Exportar CSV hoje
+        </button>
+      </div>
+    </div>
+
+    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+      <div>
+        <h3 style="margin: 0 0 4px; font-size: 16px; color: #f8fafc;">Análise detalhada da escola</h3>
+        <p style="margin: 0; font-size: 13.5px; color: #94a3b8;">
+          Clique em <strong>Dashboard</strong> na barra superior para acompanhar métricas por turma, horário de pico, lista de presentes e filtros ao vivo.
+        </p>
+      </div>
+      <button
+        type="button"
+        onclick="abrirTela('dashboard')"
+        style="background: rgba(37, 99, 235, 0.16); color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 16px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
+      >
+        Abrir Dashboard →
+      </button>
+    </div>
+  `;
+}
+
+// ==========================================
+// TELA DASHBOARD DETALHADO (PROFISSIONAL)
+// ==========================================
+
+function atualizarFiltrosDashboard(campo, valor) {
+  if (campo === "busca") filtroDashboardBusca = valor;
+  if (campo === "tipo") filtroDashboardTipo = valor;
+  if (campo === "turma") filtroDashboardTurma = valor;
+  if (campo === "limite") limiteFeedDashboard = Number(valor) || 10;
+  renderizarConteudoFeedDashboard();
+}
+
+function renderizarConteudoFeedDashboard() {
+  const container = document.getElementById("dashboardFeedContainer");
+  const contador = document.getElementById("dashboardFeedContador");
+  if (!container) return;
+
+  const termo = filtroDashboardBusca.trim().toLowerCase();
+  const termoDigitos = limparCPF(termo);
+
+  const filtrados = movimentacoes
+    .filter(m => {
+      if (filtroDashboardTipo !== "todos" && m.tipo !== filtroDashboardTipo) return false;
+      if (filtroDashboardTurma !== "todas" && (m.turma || "Sem turma").trim() !== filtroDashboardTurma) return false;
+      if (termo) {
+        const bateNome = (m.nome || "").toLowerCase().includes(termo);
+        const bateTurma = (m.turma || "").toLowerCase().includes(termo);
+        const bateCpf = termoDigitos.length > 0 && limparCPF(m.cpfLimpo || m.cpf).includes(termoDigitos);
+        if (!bateNome && !bateTurma && !bateCpf) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => new Date(b.dataHora || b.data_hora) - new Date(a.dataHora || a.data_hora));
+
+  if (contador) {
+    contador.textContent = `Exibindo ${Math.min(filtrados.length, limiteFeedDashboard)} de ${filtrados.length} registro(s)`;
+  }
+
+  const fatiados = filtrados.slice(0, limiteFeedDashboard);
+
+  if (fatiados.length === 0) {
+    container.innerHTML = `<p style="color: #94a3b8; font-size: 13.5px; padding: 10px 0;">Nenhuma movimentação encontrada para os filtros aplicados.</p>`;
+    return;
+  }
+
+  container.innerHTML = fatiados.map(m => {
+    const isEntrada = m.tipo === "Entrada";
+    const dataObj = new Date(m.dataHora || m.data_hora);
+    const hora = dataObj.toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+    const dataCurta = dataObj.toLocaleDateString("pt-BR");
+
+    return `
+      <div style="
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: #080f1d;
+        border: 1px solid #1e2f48;
+      ">
+        <div>
+          <strong style="color: #f8fafc; font-size: 14px; display: block;">${escaparHTML(m.nome)}</strong>
+          <span style="color: #94a3b8; font-size: 12px;">
+            ${escaparHTML(m.turma || "Sem turma")} • CPF: ${escaparHTML(m.cpf || "—")} • ${escaparHTML(dataCurta)} às ${escaparHTML(hora)}
+          </span>
+        </div>
+        <span style="
+          padding: 4px 11px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 700;
+          background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"};
+          color: ${isEntrada ? "#6ee7b7" : "#fcd34d"};
+          border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};
+        ">${escaparHTML(m.tipo)}</span>
+      </div>
+    `;
+  }).join("");
+}
+
+function mostrarTelaDashboard() {
+  telaAtualAdmin = "dashboard";
+  const area = document.getElementById("areaConteudo");
+  if (!area) return;
+
+  const dados = calcularMetricasDashboard();
+  const taxaPresenca = dados.totalCadastrados > 0
+    ? Math.round((dados.presentesAgora / dados.totalCadastrados) * 100)
+    : 0;
   const taxaEntrada = dados.totalCadastrados > 0
     ? Math.round((dados.entradasHoje / dados.totalCadastrados) * 100)
     : 0;
+  const taxaSaida = dados.entradasHoje > 0
+    ? Math.round((dados.saidasHoje / dados.entradasHoje) * 100)
+    : 0;
 
-  const feedHtml = dados.ultimas5.length === 0
-    ? `<p style="color: #94a3b8; font-size: 13.5px;">Nenhuma movimentação registrada até o momento.</p>`
-    : dados.ultimas5.map(m => {
-      const isEntrada = m.tipo === "Entrada";
-      const hora = new Date(m.dataHora || m.data_hora).toLocaleTimeString("pt-BR", {
+  const turmasNomes = Object.keys(dados.porTurma).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const opcoesTurma = turmasNomes
+    .map(t => `<option value="${escaparHTML(t)}" ${filtroDashboardTurma === t ? "selected" : ""}>${escaparHTML(t)}</option>`)
+    .join("");
+
+  const turmasHtml = turmasNomes.length === 0
+    ? `<p style="color: #94a3b8; font-size: 13.5px;">Cadastre alunos para acompanhar a ocupação por turma.</p>`
+    : turmasNomes.map(turma => {
+      const info = dados.porTurma[turma];
+      const pct = info.total > 0 ? Math.round((info.presentes / info.total) * 100) : 0;
+      return `
+        <div style="background: #080f1d; border: 1px solid #1e2f48; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; color: #f8fafc; margin-bottom: 6px;">
+            <strong>${escaparHTML(turma)}</strong>
+            <span style="font-size: 12px; color: #93c5fd; font-weight: 700;">${pct}% presentes</span>
+          </div>
+          <div style="width: 100%; height: 8px; background: #0f172a; border-radius: 999px; overflow: hidden; margin-bottom: 8px;">
+            <div style="width: ${pct}%; height: 100%; background: linear-gradient(90deg, #2563eb, #38bdf8); border-radius: 999px;"></div>
+          </div>
+          <div style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: #94a3b8;">
+            <span><strong style="color: #6ee7b7;">${info.presentes}</strong> presentes</span>
+            <span><strong style="color: #fcd34d;">${info.sairam}</strong> saíram</span>
+            <span><strong style="color: #cbd5e1;">${info.ausentes}</strong> sem registro</span>
+            <span>total: <strong>${info.total}</strong></span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+  const presentesHtml = dados.listaPresentes.length === 0
+    ? `<p style="color: #94a3b8; font-size: 13.5px;">Nenhum aluno presente na escola no momento.</p>`
+    : dados.listaPresentes.map(p => {
+      const horaEntrada = p.ultimaHora.toLocaleTimeString("pt-BR", {
         hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit"
+        minute: "2-digit"
       });
       return `
         <div style="
@@ -741,43 +994,16 @@ function mostrarTelaInicio() {
           justify-content: space-between;
           align-items: center;
           gap: 10px;
-          padding: 11px 13px;
-          border-radius: 10px;
+          padding: 10px 12px;
+          border-radius: 9px;
           background: #080f1d;
           border: 1px solid #1e2f48;
         ">
           <div>
-            <strong style="color: #f8fafc; font-size: 14px; display: block;">${escaparHTML(m.nome)}</strong>
-            <span style="color: #94a3b8; font-size: 12px;">${escaparHTML(m.turma || "Sem turma")} • ${escaparHTML(hora)}</span>
+            <strong style="color: #f8fafc; font-size: 13.5px; display: block;">${escaparHTML(p.nome)}</strong>
+            <span style="color: #94a3b8; font-size: 12px;">${escaparHTML(p.turma)} • Entrada às ${escaparHTML(horaEntrada)}</span>
           </div>
-          <span style="
-            padding: 4px 10px;
-            border-radius: 999px;
-            font-size: 12px;
-            font-weight: 700;
-            background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"};
-            color: ${isEntrada ? "#6ee7b7" : "#fcd34d"};
-            border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};
-          ">${escaparHTML(m.tipo)}</span>
-        </div>
-      `;
-    }).join("");
-
-  const turmasNomes = Object.keys(dados.porTurma).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const turmasHtml = turmasNomes.length === 0
-    ? `<p style="color: #94a3b8; font-size: 13.5px;">Cadastre alunos para visualizar a presença por turma.</p>`
-    : turmasNomes.map(turma => {
-      const info = dados.porTurma[turma];
-      const pct = info.total > 0 ? Math.round((info.presentes / info.total) * 100) : 0;
-      return `
-        <div style="margin-bottom: 12px;">
-          <div style="display: flex; justify-content: space-between; font-size: 13px; color: #cbd5e1; margin-bottom: 5px;">
-            <strong>${escaparHTML(turma)}</strong>
-            <span style="color: #94a3b8;">${info.presentes}/${info.total} presentes (${pct}%)</span>
-          </div>
-          <div style="width: 100%; height: 8px; background: #080f1d; border-radius: 999px; overflow: hidden;">
-            <div style="width: ${pct}%; height: 100%; background: linear-gradient(90deg, #2563eb, #38bdf8); border-radius: 999px;"></div>
-          </div>
+          <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); border: 1px solid #10b981; padding: 3px 8px; border-radius: 999px;">NA ESCOLA</span>
         </div>
       `;
     }).join("");
@@ -787,7 +1013,7 @@ function mostrarTelaInicio() {
       <div>
         <h2 style="margin-bottom: 4px;">Dashboard Operacional</h2>
         <p style="font-size: 13.5px; color: #94a3b8;">
-          Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • QR Code oficial fixo ativo
+          Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • Horário de pico: <strong>${escaparHTML(dados.picoHorario)}</strong>${dados.picoQtd > 0 ? ` (${dados.picoQtd} reg.)` : ""} • Sincronização em tempo real
         </p>
       </div>
 
@@ -816,11 +1042,12 @@ function mostrarTelaInicio() {
       </div>
     </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 22px;">
+    <!-- KPIs EXECUTIVOS -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin-bottom: 22px;">
       <div style="background: linear-gradient(145deg, #0b1729, #132847); border: 1px solid #3b82f6; border-radius: 12px; padding: 16px;">
-        <span style="font-size: 12px; color: #93c5fd; font-weight: 600;">Presentes na escola agora</span>
+        <span style="font-size: 12px; color: #93c5fd; font-weight: 600;">Presentes agora</span>
         <div style="font-size: 28px; font-weight: 700; color: #ffffff; margin: 6px 0 2px;">${dados.presentesAgora}</div>
-        <span style="font-size: 11.5px; color: #94a3b8;">Entrada hoje sem saída</span>
+        <span style="font-size: 11.5px; color: #94a3b8;">${taxaPresenca}% da base total</span>
       </div>
 
       <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
@@ -832,7 +1059,13 @@ function mostrarTelaInicio() {
       <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
         <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Saídas hoje</span>
         <div style="font-size: 28px; font-weight: 700; color: #fcd34d; margin: 6px 0 2px;">${dados.saidasHoje}</div>
-        <span style="font-size: 11.5px; color: #94a3b8;">Registros de saída do dia</span>
+        <span style="font-size: 11.5px; color: #94a3b8;">${taxaSaida}% das entradas de hoje</span>
+      </div>
+
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
+        <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Sem registro hoje</span>
+        <div style="font-size: 28px; font-weight: 700; color: #e2e8f0; margin: 6px 0 2px;">${dados.semRegistroHoje}</div>
+        <span style="font-size: 11.5px; color: #94a3b8;">Ausentes ou ainda não chegaram</span>
       </div>
 
       <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
@@ -842,28 +1075,78 @@ function mostrarTelaInicio() {
       </div>
     </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px;">
+    <!-- TURMAS + PRESENTES AGORA -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; margin-bottom: 18px;">
       <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-          <h3 style="margin: 0; font-size: 16px;">Últimas 5 movimentações</h3>
-          <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 3px 8px; border-radius: 999px;">AO VIVO</span>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px;">
-          ${feedHtml}
-        </div>
-      </div>
-
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-          <h3 style="margin: 0; font-size: 16px;">Presença agora por turma</h3>
-          <span style="font-size: 12px; color: #94a3b8;">Tempo real</span>
+          <h3 style="margin: 0; font-size: 16px;">Presença detalhada por turma</h3>
+          <span style="font-size: 12px; color: #94a3b8;">${turmasNomes.length} turma(s)</span>
         </div>
         <div>
           ${turmasHtml}
         </div>
       </div>
+
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+          <h3 style="margin: 0; font-size: 16px;">Presentes na escola agora</h3>
+          <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 3px 8px; border-radius: 999px;">${dados.presentesAgora} ATIVO(S)</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px; max-height: 290px; overflow-y: auto;">
+          ${presentesHtml}
+        </div>
+      </div>
+    </div>
+
+    <!-- FEED DETALHADO COM FILTROS -->
+    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+        <div>
+          <h3 style="margin: 0 0 2px; font-size: 16px;">Feed de Movimentações</h3>
+          <span id="dashboardFeedContador" style="font-size: 12px; color: #94a3b8;"></span>
+        </div>
+        <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 3px 9px; border-radius: 999px;">AO VIVO</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px;">
+        <input
+          type="text"
+          value="${escaparHTML(filtroDashboardBusca)}"
+          oninput="atualizarFiltrosDashboard('busca', this.value)"
+          placeholder="Buscar aluno, CPF ou turma..."
+          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+        >
+        <select
+          onchange="atualizarFiltrosDashboard('tipo', this.value)"
+          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+        >
+          <option value="todos" ${filtroDashboardTipo === "todos" ? "selected" : ""}>Todos os tipos</option>
+          <option value="Entrada" ${filtroDashboardTipo === "Entrada" ? "selected" : ""}>Apenas Entradas</option>
+          <option value="Saída" ${filtroDashboardTipo === "Saída" ? "selected" : ""}>Apenas Saídas</option>
+        </select>
+        <select
+          onchange="atualizarFiltrosDashboard('turma', this.value)"
+          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+        >
+          <option value="todas" ${filtroDashboardTurma === "todas" ? "selected" : ""}>Todas as turmas</option>
+          ${opcoesTurma}
+        </select>
+        <select
+          onchange="atualizarFiltrosDashboard('limite', this.value)"
+          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+        >
+          <option value="5" ${limiteFeedDashboard === 5 ? "selected" : ""}>Mostrar 5</option>
+          <option value="10" ${limiteFeedDashboard === 10 ? "selected" : ""}>Mostrar 10</option>
+          <option value="20" ${limiteFeedDashboard === 20 ? "selected" : ""}>Mostrar 20</option>
+          <option value="50" ${limiteFeedDashboard === 50 ? "selected" : ""}>Mostrar 50</option>
+        </select>
+      </div>
+
+      <div id="dashboardFeedContainer" style="display: flex; flex-direction: column; gap: 9px;"></div>
     </div>
   `;
+
+  renderizarConteudoFeedDashboard();
 }
 
 function exportarCsvHojeAdmin() {
@@ -1359,8 +1642,7 @@ async function excluirMovimentacao(idDoc) {
   movimentacoes = movimentacoes.filter(m => m.id !== idDoc);
   salvarMovimentacoesLocal();
   atualizarResumo();
-  if (telaAtualAdmin === "historico") mostrarHistorico();
-  if (telaAtualAdmin === "inicio") mostrarTelaInicio();
+  atualizarTelaAtiva();
   notificarSchoolControl(`${mov.tipo} excluída com sucesso!`);
 }
 
@@ -1401,9 +1683,7 @@ async function excluirHistoricoInteiro() {
   movimentacoes = [];
   salvarMovimentacoesLocal();
   atualizarResumo();
-  if (telaAtualAdmin === "historico") mostrarHistorico();
-  if (telaAtualAdmin === "inicio") mostrarTelaInicio();
-  if (telaAtualAdmin === "relatorios") mostrarRelatorios();
+  atualizarTelaAtiva();
   notificarSchoolControl("Histórico inteiro excluído com sucesso!");
 }
 

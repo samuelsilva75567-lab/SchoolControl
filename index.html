@@ -117,6 +117,37 @@
             color: #6ee7b7;
             border: 1px solid #10b981;
         }
+        .header-centro {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex: 1;
+            min-width: 180px;
+        }
+        .btn-dashboard-topo {
+            background: linear-gradient(135deg, #1d4ed8, #2563eb);
+            color: #ffffff;
+            border: 1px solid #3b82f6;
+            padding: 11px 24px;
+            border-radius: 11px;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28);
+            transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+        }
+        .btn-dashboard-topo:hover {
+            background: linear-gradient(135deg, #2563eb, #3b82f6);
+            box-shadow: 0 10px 24px rgba(59, 130, 246, 0.38);
+            transform: translateY(-1px);
+        }
+        .btn-dashboard-topo.ativo {
+            box-shadow: 0 0 0 2px #93c5fd, 0 8px 24px rgba(59, 130, 246, 0.42);
+        }
         .acoes-topo {
             display: flex;
             gap: 10px;
@@ -288,6 +319,12 @@
                 <h1>School<span>Control</span></h1>
                 <p>Painel Administrativo Escolar</p>
                 <span id="badgeStatusNuvem" class="status-nuvem">Verificando conexão...</span>
+            </div>
+
+            <div class="header-centro">
+                <button type="button" id="btnAbrirDashboardTopo" class="btn-dashboard-topo" onclick="abrirTela('dashboard')">
+                    📊 Dashboard
+                </button>
             </div>
 
             <div class="acoes-topo">
