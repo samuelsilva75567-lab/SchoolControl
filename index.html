@@ -5,402 +5,156 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SchoolControl | Painel Administrativo</title>
     <link rel="stylesheet" href="style.css">
-    <style>
-        .login-overlay {
-            position: fixed;
-            inset: 0;
-            background: #080d18;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            z-index: 9999;
-        }
-        .login-card {
-            background: #0f172a;
-            border: 1px solid #1e293b;
-            border-radius: 16px;
-            padding: 32px;
-            width: 100%;
-            max-width: 400px;
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-        }
-        .login-card h2 {
-            color: #f8fafc;
-            margin-bottom: 6px;
-            font-size: 24px;
-        }
-        .login-card p {
-            color: #94a3b8;
-            font-size: 14px;
-            margin-bottom: 20px;
-        }
-        .login-card label {
-            display: block;
-            color: #cbd5e1;
-            font-size: 13px;
-            margin-bottom: 6px;
-            font-weight: 600;
-        }
-        .login-card input {
-            width: 100%;
-            padding: 12px;
-            border-radius: 8px;
-            border: 1px solid #334155;
-            background: #080d18;
-            color: #f8fafc;
-            margin-bottom: 16px;
-            font-size: 14px;
-        }
-        .login-card button {
-            width: 100%;
-            padding: 12px;
-            border: none;
-            border-radius: 8px;
-            background: #2563eb;
-            color: #ffffff;
-            font-weight: bold;
-            font-size: 15px;
-            cursor: pointer;
-        }
-        .login-card button:hover {
-            background: #1d4ed8;
-        }
-        .erro-login {
-            color: #fca5a5;
-            background: rgba(239, 68, 68, 0.15);
-            border: 1px solid #ef4444;
-            padding: 10px;
-            border-radius: 8px;
-            font-size: 13px;
-            margin-bottom: 14px;
-            display: none;
-        }
-        .admin-wrapper {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 24px 20px 80px 20px;
-        }
-        .admin-header {
-            background: #0f172a;
-            border: 1px solid #1e293b;
-            border-radius: 16px;
-            padding: 20px 24px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 16px;
-            margin-bottom: 20px;
-        }
-        .admin-header h1 {
-            font-size: 26px;
-            color: #f8fafc;
-            margin: 0 0 4px 0;
-        }
-        .admin-header h1 span {
-            color: #3b82f6;
-        }
-        .admin-header p {
-            color: #94a3b8;
-            font-size: 14px;
-            margin: 0;
-        }
-        .status-nuvem {
-            display: inline-block;
-            margin-top: 6px;
-            font-size: 12px;
-            font-weight: 600;
-            padding: 3px 10px;
-            border-radius: 999px;
-            background: rgba(16, 185, 129, 0.15);
-            color: #6ee7b7;
-            border: 1px solid #10b981;
-        }
-        .header-centro {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            flex: 1;
-            min-width: 180px;
-        }
-        .btn-dashboard-topo {
-            background: linear-gradient(135deg, #1d4ed8, #2563eb);
-            color: #ffffff;
-            border: 1px solid #3b82f6;
-            padding: 11px 24px;
-            border-radius: 11px;
-            font-size: 14px;
-            font-weight: 700;
-            letter-spacing: 0.2px;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28);
-            transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
-        }
-        .btn-dashboard-topo:hover {
-            background: linear-gradient(135deg, #2563eb, #3b82f6);
-            box-shadow: 0 10px 24px rgba(59, 130, 246, 0.38);
-            transform: translateY(-1px);
-        }
-        .btn-dashboard-topo.ativo {
-            box-shadow: 0 0 0 2px #93c5fd, 0 8px 24px rgba(59, 130, 246, 0.42);
-        }
-        .acoes-topo {
-            display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
-        }
-        .btn-sair-admin {
-            background: rgba(239, 68, 68, 0.15);
-            color: #fca5a5;
-            border: 1px solid #ef4444;
-            padding: 10px 16px;
-            border-radius: 10px;
-            font-weight: 600;
-            font-size: 14px;
-            cursor: pointer;
-            transition: 0.2s;
-        }
-        .btn-sair-admin:hover {
-            background: #ef4444;
-            color: #ffffff;
-        }
-        .admin-nav {
-            display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
-            margin-bottom: 24px;
-        }
-        .admin-nav button {
-            background: #0f172a;
-            color: #e2e8f0;
-            border: 1px solid #1e293b;
-            padding: 11px 18px;
-            border-radius: 10px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: 0.2s;
-        }
-        .admin-nav button:hover,
-        .admin-nav button.ativo {
-            background: #2563eb;
-            border-color: #3b82f6;
-            color: #ffffff;
-        }
-        .btn-flutuante-senha {
-            position: fixed;
-            bottom: 18px;
-            left: 18px;
-            background: #0f172a;
-            color: #cbd5e1;
-            border: 1px solid #334155;
-            padding: 10px 16px;
-            border-radius: 10px;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-            z-index: 900;
-            transition: 0.2s;
-        }
-        .btn-flutuante-senha:hover {
-            background: #1e293b;
-            color: #ffffff;
-            border-color: #3b82f6;
-        }
-        .modal-senha-overlay {
-            position: fixed;
-            inset: 0;
-            background: rgba(4, 8, 18, 0.85);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            z-index: 9500;
-        }
-        .modal-senha-card {
-            background: #0f172a;
-            border: 1px solid #334155;
-            border-radius: 16px;
-            padding: 28px;
-            width: 100%;
-            max-width: 400px;
-            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.6);
-        }
-        .modal-senha-card h3 {
-            color: #f8fafc;
-            margin-bottom: 6px;
-            font-size: 20px;
-        }
-        .modal-senha-card p {
-            color: #94a3b8;
-            font-size: 13px;
-            margin-bottom: 18px;
-        }
-        .modal-senha-card label {
-            display: block;
-            color: #cbd5e1;
-            font-size: 13px;
-            margin-bottom: 6px;
-            font-weight: 600;
-        }
-        .modal-senha-card input {
-            width: 100%;
-            padding: 11px;
-            border-radius: 8px;
-            border: 1px solid #334155;
-            background: #080d18;
-            color: #f8fafc;
-            margin-bottom: 14px;
-            font-size: 14px;
-        }
-        .modal-acoes {
-            display: flex;
-            gap: 10px;
-            margin-top: 6px;
-        }
-        .modal-acoes button {
-            flex: 1;
-            padding: 11px;
-            border-radius: 8px;
-            font-weight: 600;
-            font-size: 14px;
-            cursor: pointer;
-            border: none;
-        }
-        .btn-confirmar-modal {
-            background: #2563eb;
-            color: #ffffff;
-        }
-        .btn-confirmar-modal:hover {
-            background: #1d4ed8;
-        }
-        .btn-cancelar-modal {
-            background: #1e293b;
-            color: #cbd5e1;
-        }
-        .btn-cancelar-modal:hover {
-            background: #334155;
-        }
-    </style>
 </head>
 <body>
 
-    <!-- TELA DE LOGIN ADMINISTRATIVO -->
+    <!-- TELA DE LOGIN DO ADMINISTRADOR -->
     <div id="telaLoginAdmin" class="login-overlay">
         <div class="login-card">
-            <h2>School<span style="color: #3b82f6;">Control</span></h2>
-            <p>Acesso restrito à administração escolar.</p>
-
-            <div id="erroLoginAdmin" class="erro-login">
-                E-mail ou senha incorretos.
+            <div class="login-brand">
+                <div class="brand-icon">🎓</div>
+                <h1>School<span>Control</span></h1>
+                <p>Acesso Administrativo</p>
             </div>
 
             <form id="formLoginAdmin">
-                <label for="emailAdmin">E-mail do Administrador</label>
-                <input type="email" id="emailAdmin" placeholder="admin@escola.com" required>
+                <label for="emailAdmin">E-mail</label>
+                <input id="emailAdmin" type="email" required placeholder="seu@email.com">
 
                 <label for="senhaAdmin">Senha</label>
-                <input type="password" id="senhaAdmin" placeholder="••••••••" required>
+                <input id="senhaAdmin" type="password" required placeholder="••••••••">
 
-                <button type="submit">Entrar no Painel</button>
+                <div id="erroLoginAdmin" class="login-erro" style="display: none;">
+                    E-mail ou senha incorretos.
+                </div>
+
+                <button type="submit" class="btn-login">Entrar no Painel</button>
             </form>
         </div>
     </div>
 
-    <!-- PAINEL PRINCIPAL -->
-    <div id="painelAdminPrincipal" class="admin-wrapper" style="display: none;">
-        <header class="admin-header">
-            <div>
-                <h1>School<span>Control</span></h1>
-                <p>Painel Administrativo Escolar</p>
-                <span id="badgeStatusNuvem" class="status-nuvem">Verificando conexão...</span>
+    <!-- SHELL PRINCIPAL (SIDEBAR + TOPBAR + CONTEÚDO) -->
+    <div id="painelAdminPrincipal" class="app-shell" style="display: none;">
+
+        <!-- BARRA LATERAL FIXA -->
+        <aside class="sc-sidebar">
+            <div class="sc-sidebar-brand">
+                <div class="sc-brand-logo">🎓</div>
+                <div>
+                    <h2>School<span>Control</span></h2>
+                    <small>Gestão Escolar</small>
+                </div>
             </div>
 
-            <div class="header-centro">
-                <button type="button" id="btnAbrirDashboardTopo" class="btn-dashboard-topo" onclick="abrirTela('dashboard')">
-                    📊 Dashboard
+            <nav class="sc-nav admin-nav">
+                <button type="button" onclick="abrirTela('inicio')">
+                    <span class="nav-ico">⌂</span> Início
+                </button>
+                <button type="button" onclick="abrirTela('alunos')">
+                    <span class="nav-ico">👥</span> Alunos
+                </button>
+                <button type="button" onclick="abrirTela('entrada')">
+                    <span class="nav-ico">⇄</span> Entrada / Saída
+                </button>
+                <button type="button" onclick="abrirTela('historico')">
+                    <span class="nav-ico">◷</span> Histórico
+                </button>
+                <button type="button" id="btnAbrirDashboardTopo" onclick="abrirTela('dashboard')" class="nav-dashboard">
+                    <span class="nav-ico">▦</span> Dashboard
+                    <span class="badge-ao-vivo">AO VIVO</span>
+                </button>
+            </nav>
+
+            <div class="sc-sidebar-actions">
+                <button type="button" onclick="abrirModalMudarSenha()">
+                    <span class="nav-ico">🔒</span> Mudar Senha
+                </button>
+                <button type="button" class="btn-sair-sidebar" onclick="sairDoPainel()">
+                    <span class="nav-ico">↪</span> Sair do Painel
                 </button>
             </div>
 
-            <div class="acoes-topo">
-                <button type="button" class="btn-sair-admin" onclick="sairDoPainel()">
-                    Sair
-                </button>
+            <div class="sc-sidebar-footer">
+                <div class="status-firebase-box">
+                    <span id="badgeStatusNuvem" class="badge-nuvem">● Firebase</span>
+                    <small>Sincronizado em tempo real</small>
+                </div>
+                <p class="sc-versao">SchoolControl v1.0<br>Painel Administrativo</p>
             </div>
-        </header>
+        </aside>
 
-        <nav class="admin-nav">
-            <button onclick="abrirTela('inicio')">Início</button>
-            <button onclick="abrirTela('alunos')">Alunos</button>
-            <button onclick="abrirTela('entrada')">Entrada / Saída</button>
-            <button onclick="abrirTela('historico')">Histórico</button>
-        </nav>
+        <!-- ÁREA DIREITA (TOPBAR + CONTEÚDO) -->
+        <div class="sc-main">
+            <header class="sc-topbar">
+                <div class="sc-topbar-info">
+                    <span id="topbarData">Data: --/--/----</span>
+                    <span class="sep">•</span>
+                    <span id="topbarPico">Horário de pico: —</span>
+                </div>
+                <div class="sc-topbar-right">
+                    <button type="button" class="btn-qr-topo" onclick="abrirPaginaQrCode()">Abrir tela do QR ↗</button>
+                    <div class="sc-avatar" title="Administrador">A</div>
+                </div>
+            </header>
 
-        <section class="resumo">
-            <div class="card">
-                <h3>Total de Alunos</h3>
-                <strong id="totalAlunos">0</strong>
-            </div>
-            <div class="card">
-                <h3>Entradas Hoje</h3>
-                <strong id="totalEntradas">0</strong>
-            </div>
-            <div class="card">
-                <h3>Saídas Hoje</h3>
-                <strong id="totalSaidas">0</strong>
-            </div>
-        </section>
+            <main class="sc-content">
+                <!-- RESUMO (exibido apenas na aba Histórico pelo script.js) -->
+                <section class="resumo" style="display: none;">
+                    <div class="card">
+                        <h3>Alunos cadastrados</h3>
+                        <strong id="totalAlunos">0</strong>
+                    </div>
+                    <div class="card">
+                        <h3>Entradas hoje</h3>
+                        <strong id="totalEntradas">0</strong>
+                    </div>
+                    <div class="card">
+                        <h3>Saídas hoje</h3>
+                        <strong id="totalSaidas">0</strong>
+                    </div>
+                </section>
 
-        <main id="areaConteudo" class="conteudo"></main>
-
-        <button type="button" class="btn-flutuante-senha" onclick="abrirModalMudarSenha()">
-            Mudar senha de admin
-        </button>
+                <!-- CONTEÚDO DINÂMICO DAS ABAS E DO DASHBOARD -->
+                <section id="areaConteudo"></section>
+            </main>
+        </div>
     </div>
 
-    <!-- MODAL PARA ALTERAÇÃO SEGURA DE SENHA -->
-    <div id="modalMudarSenha" class="modal-senha-overlay">
+    <!-- MODAL: MUDAR SENHA DE ADMIN -->
+    <div id="modalMudarSenha" class="modal-senha-overlay" style="display: none;" onclick="if (event.target === this) fecharModalMudarSenha()">
         <div class="modal-senha-card">
-            <h3>Mudar senha de admin</h3>
-            <p id="subtituloModalSenha">Confirme sua senha atual para continuar.</p>
-
-            <div id="erroModalSenha" class="erro-login"></div>
+            <div class="modal-senha-topo">
+                <h3>Mudar senha de administrador</h3>
+                <button type="button" onclick="fecharModalMudarSenha()">✕</button>
+            </div>
+            <p id="subtituloModalSenha" class="modal-subtitulo">Confirme sua senha antiga para liberar a alteração.</p>
+            <div id="erroModalSenha" class="login-erro" style="display: none;"></div>
 
             <form id="formVerificarSenhaAntiga">
-                <label for="senhaAntigaInput">Senha antiga</label>
-                <input type="password" id="senhaAntigaInput" placeholder="Digite sua senha atual" required>
-
+                <label for="senhaAntigaInput">Senha atual</label>
+                <input id="senhaAntigaInput" type="password" required placeholder="Digite a senha antiga">
                 <div class="modal-acoes">
-                    <button type="button" class="btn-cancelar-modal" onclick="fecharModalMudarSenha()">Cancelar</button>
-                    <button type="submit" class="btn-confirmar-modal">Verificar</button>
+                    <button type="button" class="btn-sec" onclick="fecharModalMudarSenha()">Cancelar</button>
+                    <button type="submit" class="btn-pri">Verificar</button>
                 </div>
             </form>
 
             <form id="formDefinirNovaSenha" style="display: none;">
-                <label for="novoEmailModal">E-mail de acesso</label>
-                <input type="email" id="novoEmailModal" required>
-
+                <label for="novoEmailModal">E-mail do administrador</label>
+                <input id="novoEmailModal" type="email" required>
                 <label for="novaSenhaModal">Nova senha</label>
-                <input type="password" id="novaSenhaModal" placeholder="Mínimo 4 caracteres" minlength="4" required>
-
+                <input id="novaSenhaModal" type="password" required placeholder="Digite a nova senha">
                 <label for="confirmarNovaSenhaModal">Confirmar nova senha</label>
-                <input type="password" id="confirmarNovaSenhaModal" placeholder="Repita a nova senha" minlength="4" required>
-
+                <input id="confirmarNovaSenhaModal" type="password" required placeholder="Repita a nova senha">
                 <div class="modal-acoes">
-                    <button type="button" class="btn-cancelar-modal" onclick="fecharModalMudarSenha()">Cancelar</button>
-                    <button type="submit" class="btn-confirmar-modal">Salvar nova senha</button>
+                    <button type="button" class="btn-sec" onclick="fecharModalMudarSenha()">Cancelar</button>
+                    <button type="submit" class="btn-pri">Salvar nova senha</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <!-- FIREBASE + SISTEMA PRINCIPAL -->
-    <script type="module" src="./firebase-config.js"></script>
+    <!-- Mantenha aqui seu script de inicialização do Firebase, se houver -->
     <script src="script.js"></script>
 </body>
 </html>
