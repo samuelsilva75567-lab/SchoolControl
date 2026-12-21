@@ -11,6 +11,10 @@ const COL_MOVIMENTACOES = "sc_movimentacoes";
 const COL_CONFIG = "sc_config";
 
 let telaAtualAdmin = "inicio";
+let telaAnteriorAdmin = "inicio";
+let dashboardModalAberto = false;
+let subModalDashboardAberto = false;
+
 let alunos = [];
 let movimentacoes = [];
 let unsubAlunos = null;
@@ -41,32 +45,6 @@ function obterCredenciaisAdmin() {
     return salvo;
   }
   return { email: EMAIL_PADRAO, senha: SENHA_PADRAO };
-}
-
-function extrairChaveQrAdmin(valorBruto) {
-  const texto = String(valorBruto ?? "").trim();
-  if (!texto) return "";
-
-  if (texto.includes("http://") || texto.includes("https://") || texto.includes("?")) {
-    try {
-      const url = new URL(texto, window.location.href);
-      const chaveParam =
-        url.searchParams.get("chave") ||
-        url.searchParams.get("token") ||
-        url.searchParams.get("qr");
-      if (chaveParam && chaveParam.trim()) {
-        return chaveParam.trim();
-      }
-    } catch {
-      // Segue como texto direto
-    }
-  }
-
-  return texto;
-}
-
-function obterChaveQrAtualAdmin() {
-  return CHAVE_QR_PADRAO;
 }
 
 function obterBaseUrlPainel() {
@@ -194,8 +172,11 @@ async function sincronizarCredenciaisFirestore() {
 }
 
 function atualizarTelaAtiva() {
+  if (dashboardModalAberto) {
+    mostrarTelaDashboard();
+    return;
+  }
   if (telaAtualAdmin === "inicio") mostrarTelaInicio();
-  else if (telaAtualAdmin === "dashboard") mostrarTelaDashboard();
   else if (telaAtualAdmin === "alunos") atualizarListaAlunos();
   else if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
   else if (telaAtualAdmin === "historico") mostrarHistorico();
@@ -273,6 +254,112 @@ function iniciarEscutaFirestore() {
 }
 
 // ==========================================
+// GARANTE MODAIS DE OVERLAY DO DASHBOARD NO DOM
+// ==========================================
+
+function garantirModaisDashboard() {
+  if (!document.getElementById("scEstilosDashboardModal")) {
+    const style = document.createElement("style");
+    style.id = "scEstilosDashboardModal";
+    style.textContent = `
+      .modal-dashboard-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(4, 8, 18, 0.88);
+        backdrop-filter: blur(4px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        z-index: 9600;
+      }
+      .modal-dashboard-card {
+        background: #0f172a;
+        border: 1px solid #334155;
+        border-radius: 18px;
+        padding: 28px 30px;
+        width: 100%;
+        max-width: 1180px;
+        max-height: 92vh;
+        overflow-y: auto;
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.78);
+      }
+      .modal-dashboard-topo {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding-bottom: 16px;
+        margin-bottom: 22px;
+        border-bottom: 1px solid #1e293b;
+      }
+      .modal-dashboard-topo span {
+        color: #93c5fd;
+        font-size: 12.5px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+      }
+      .btn-fechar-dashboard {
+        background: #1e293b;
+        color: #e2e8f0;
+        border: 1px solid #334155;
+        border-radius: 9px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      .btn-fechar-dashboard:hover {
+        background: #334155;
+        color: #ffffff;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  if (!document.getElementById("modalDashboardOverlay")) {
+    const overlay = document.createElement("div");
+    overlay.id = "modalDashboardOverlay";
+    overlay.className = "modal-dashboard-overlay";
+    overlay.onclick = event => {
+      if (event.target === overlay) fecharModalDashboard();
+    };
+    overlay.innerHTML = `
+      <div class="modal-dashboard-card">
+        <div class="modal-dashboard-topo">
+          <span>SchoolControl • Dashboard Operacional</span>
+          <button type="button" class="btn-fechar-dashboard" onclick="fecharModalDashboard()">Fechar ✕</button>
+        </div>
+        <div id="conteudoModalDashboard"></div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+  }
+
+  if (!document.getElementById("modalAcaoDashboardOverlay")) {
+    const subOverlay = document.createElement("div");
+    subOverlay.id = "modalAcaoDashboardOverlay";
+    subOverlay.className = "modal-dashboard-overlay";
+    subOverlay.style.zIndex = "9700";
+    subOverlay.onclick = event => {
+      if (event.target === subOverlay) fecharSubModalDashboard();
+    };
+    subOverlay.innerHTML = `
+      <div class="modal-dashboard-card" style="max-width: 720px;">
+        <div class="modal-dashboard-topo">
+          <span id="tituloSubModalDashboard">SchoolControl • Ação</span>
+          <button type="button" class="btn-fechar-dashboard" onclick="fecharSubModalDashboard()">Voltar ao Dashboard ✕</button>
+        </div>
+        <div id="conteudoSubModalDashboard"></div>
+      </div>
+    `;
+    document.body.appendChild(subOverlay);
+  }
+}
+
+// ==========================================
 // COMPONENTES VISUAIS PERSONALIZADOS
 // ==========================================
 
@@ -338,44 +425,16 @@ function confirmarAcaoSchoolControl({
       </div>
 
       <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
-        <button
-          type="button"
-          id="scBtnCancelarConfirmacao"
-          style="
-            background: #0f172a;
-            border: 1px solid #334155;
-            color: #cbd5e1;
-            padding: 9px 16px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-          "
-        >
+        <button type="button" id="scBtnCancelarConfirmacao" style="background: #0f172a; border: 1px solid #334155; color: #cbd5e1; padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">
           ${escaparHTML(textoCancelar)}
         </button>
-        <button
-          type="button"
-          id="scBtnAceitarConfirmacao"
-          style="
-            background: #dc2626;
-            border: 1px solid #ef4444;
-            color: #ffffff;
-            padding: 9px 18px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 700;
-            cursor: pointer;
-            box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);
-          "
-        >
+        <button type="button" id="scBtnAceitarConfirmacao" style="background: #dc2626; border: 1px solid #ef4444; color: #ffffff; padding: 9px 18px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);">
           ${escaparHTML(textoConfirmar)}
         </button>
       </div>
     `;
 
     document.body.appendChild(container);
-
     requestAnimationFrame(() => {
       container.style.opacity = "1";
       container.style.transform = "translateY(0)";
@@ -431,7 +490,6 @@ function notificarSchoolControl(mensagem, tipo = "sucesso") {
   `;
 
   document.body.appendChild(toast);
-
   requestAnimationFrame(() => {
     toast.style.opacity = "1";
     toast.style.transform = "translateY(0)";
@@ -454,7 +512,7 @@ function atualizarIndicadorNuvem() {
     badge.style.color = "#6ee7b7";
     badge.style.borderColor = "#10b981";
   } else {
-    badge.textContent = "● Modo local ativo (sem servidor externo)";
+    badge.textContent = "● Local";
     badge.style.background = "rgba(59, 130, 246, 0.15)";
     badge.style.color = "#93c5fd";
     badge.style.borderColor = "#3b82f6";
@@ -508,6 +566,7 @@ function verificarSessaoAdmin() {
   if (logado) {
     telaLogin.style.display = "none";
     painel.style.display = "block";
+    garantirModaisDashboard();
     garantirBotoesRodapeAdmin();
     iniciarEscutaFirestore();
     atualizarIndicadorNuvem();
@@ -525,7 +584,6 @@ document.getElementById("formLoginAdmin")?.addEventListener("submit", function (
   const emailDigitado = document.getElementById("emailAdmin").value.trim().toLowerCase();
   const senhaDigitada = document.getElementById("senhaAdmin").value;
   const erroBox = document.getElementById("erroLoginAdmin");
-
   const credenciais = obterCredenciaisAdmin();
 
   if (emailDigitado === credenciais.email.toLowerCase() && senhaDigitada === credenciais.senha) {
@@ -672,8 +730,49 @@ function controlarVisibilidadeResumo(tela) {
   resumo.style.display = tela === "historico" ? "" : "none";
 }
 
+function fecharSubModalDashboard() {
+  const modal = document.getElementById("modalAcaoDashboardOverlay");
+  if (modal) modal.style.display = "none";
+  subModalDashboardAberto = false;
+  if (dashboardModalAberto) {
+    mostrarTelaDashboard();
+  }
+}
+
+function fecharModalDashboard() {
+  fecharSubModalDashboard();
+  const modal = document.getElementById("modalDashboardOverlay");
+  if (modal) modal.style.display = "none";
+  dashboardModalAberto = false;
+  telaAtualAdmin = telaAnteriorAdmin || "inicio";
+  atualizarBotoesAtivos(telaAtualAdmin);
+  controlarVisibilidadeResumo(telaAtualAdmin);
+}
+
 function abrirTela(tela) {
+  garantirModaisDashboard();
+
+  if (tela === "dashboard") {
+    if (telaAtualAdmin !== "dashboard") {
+      telaAnteriorAdmin = telaAtualAdmin;
+    }
+    telaAtualAdmin = "dashboard";
+    dashboardModalAberto = true;
+    atualizarBotoesAtivos("dashboard");
+    const modal = document.getElementById("modalDashboardOverlay");
+    if (modal) modal.style.display = "flex";
+    mostrarTelaDashboard();
+    return;
+  }
+
+  if (dashboardModalAberto) {
+    const modal = document.getElementById("modalDashboardOverlay");
+    if (modal) modal.style.display = "none";
+    dashboardModalAberto = false;
+  }
+
   telaAtualAdmin = tela;
+  telaAnteriorAdmin = tela;
   const area = document.getElementById("areaConteudo");
   if (!area) return;
 
@@ -681,7 +780,6 @@ function abrirTela(tela) {
   controlarVisibilidadeResumo(tela);
 
   if (tela === "inicio") mostrarTelaInicio();
-  else if (tela === "dashboard") mostrarTelaDashboard();
   else if (tela === "alunos") mostrarTelaAlunos();
   else if (tela === "entrada") mostrarTelaMovimentacao();
   else if (tela === "historico") mostrarHistorico();
@@ -786,19 +884,18 @@ function calcularMetricasDashboard() {
 }
 
 // ==========================================
-// TELA INÍCIO (LIMPA, SEM BLOCO EXTRA)
+// TELA INÍCIO (LIMPA)
 // ==========================================
 
 function mostrarTelaInicio() {
   telaAtualAdmin = "inicio";
   const area = document.getElementById("areaConteudo");
   if (!area) return;
-
   area.innerHTML = "";
 }
 
 // ==========================================
-// TELA DASHBOARD DETALHADO (PROFISSIONAL)
+// DASHBOARD OPERACIONAL EM OVERLAY (ESPAÇADO)
 // ==========================================
 
 function atualizarFiltrosDashboard(campo, valor) {
@@ -838,7 +935,7 @@ function renderizarConteudoFeedDashboard() {
   const fatiados = filtrados.slice(0, limiteFeedDashboard);
 
   if (fatiados.length === 0) {
-    container.innerHTML = `<p style="color: #94a3b8; font-size: 13.5px; padding: 10px 0;">Nenhuma movimentação encontrada para os filtros aplicados.</p>`;
+    container.innerHTML = `<p style="color: #94a3b8; font-size: 13.5px; padding: 14px 0;">Nenhuma movimentação encontrada para os filtros aplicados.</p>`;
     return;
   }
 
@@ -858,20 +955,20 @@ function renderizarConteudoFeedDashboard() {
         justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
-        gap: 10px;
-        padding: 12px 14px;
-        border-radius: 10px;
+        gap: 12px;
+        padding: 14px 16px;
+        border-radius: 11px;
         background: #080f1d;
         border: 1px solid #1e2f48;
       ">
         <div>
-          <strong style="color: #f8fafc; font-size: 14px; display: block;">${escaparHTML(m.nome)}</strong>
-          <span style="color: #94a3b8; font-size: 12px;">
+          <strong style="color: #f8fafc; font-size: 14.5px; display: block; margin-bottom: 3px;">${escaparHTML(m.nome)}</strong>
+          <span style="color: #94a3b8; font-size: 12.5px;">
             ${escaparHTML(m.turma || "Sem turma")} • CPF: ${escaparHTML(m.cpf || "—")} • ${escaparHTML(dataCurta)} às ${escaparHTML(hora)}
           </span>
         </div>
         <span style="
-          padding: 4px 11px;
+          padding: 5px 12px;
           border-radius: 999px;
           font-size: 12px;
           font-weight: 700;
@@ -885,8 +982,7 @@ function renderizarConteudoFeedDashboard() {
 }
 
 function mostrarTelaDashboard() {
-  telaAtualAdmin = "dashboard";
-  const area = document.getElementById("areaConteudo");
+  const area = document.getElementById("conteudoModalDashboard");
   if (!area) return;
 
   const dados = calcularMetricasDashboard();
@@ -911,15 +1007,15 @@ function mostrarTelaDashboard() {
       const info = dados.porTurma[turma];
       const pct = info.total > 0 ? Math.round((info.presentes / info.total) * 100) : 0;
       return `
-        <div style="background: #080f1d; border: 1px solid #1e2f48; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; color: #f8fafc; margin-bottom: 6px;">
+        <div style="background: #080f1d; border: 1px solid #1e2f48; border-radius: 11px; padding: 14px 16px; margin-bottom: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #f8fafc; margin-bottom: 8px;">
             <strong>${escaparHTML(turma)}</strong>
             <span style="font-size: 12px; color: #93c5fd; font-weight: 700;">${pct}% presentes</span>
           </div>
-          <div style="width: 100%; height: 8px; background: #0f172a; border-radius: 999px; overflow: hidden; margin-bottom: 8px;">
+          <div style="width: 100%; height: 9px; background: #0f172a; border-radius: 999px; overflow: hidden; margin-bottom: 10px;">
             <div style="width: ${pct}%; height: 100%; background: linear-gradient(90deg, #2563eb, #38bdf8); border-radius: 999px;"></div>
           </div>
-          <div style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: #94a3b8;">
+          <div style="display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #94a3b8;">
             <span><strong style="color: #6ee7b7;">${info.presentes}</strong> presentes</span>
             <span><strong style="color: #fcd34d;">${info.sairam}</strong> saíram</span>
             <span><strong style="color: #cbd5e1;">${info.ausentes}</strong> sem registro</span>
@@ -930,7 +1026,7 @@ function mostrarTelaDashboard() {
     }).join("");
 
   const presentesHtml = dados.listaPresentes.length === 0
-    ? `<p style="color: #94a3b8; font-size: 13.5px;">Nenhum aluno presente na escola no momento.</p>`
+    ? `<p style="color: #94a3b8; font-size: 13.5px; padding: 8px 0;">Nenhum aluno presente na escola no momento.</p>`
     : dados.listaPresentes.map(p => {
       const horaEntrada = p.ultimaHora.toLocaleTimeString("pt-BR", {
         hour: "2-digit",
@@ -941,100 +1037,111 @@ function mostrarTelaDashboard() {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          gap: 10px;
-          padding: 10px 12px;
-          border-radius: 9px;
+          gap: 12px;
+          padding: 12px 14px;
+          border-radius: 10px;
           background: #080f1d;
           border: 1px solid #1e2f48;
         ">
           <div>
-            <strong style="color: #f8fafc; font-size: 13.5px; display: block;">${escaparHTML(p.nome)}</strong>
+            <strong style="color: #f8fafc; font-size: 14px; display: block; margin-bottom: 2px;">${escaparHTML(p.nome)}</strong>
             <span style="color: #94a3b8; font-size: 12px;">${escaparHTML(p.turma)} • Entrada às ${escaparHTML(horaEntrada)}</span>
           </div>
-          <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); border: 1px solid #10b981; padding: 3px 8px; border-radius: 999px;">NA ESCOLA</span>
+          <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); border: 1px solid #10b981; padding: 4px 9px; border-radius: 999px;">NA ESCOLA</span>
         </div>
       `;
     }).join("");
 
   area.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px;">
-      <div>
-        <h2 style="margin-bottom: 4px;">Dashboard Operacional</h2>
-        <p style="font-size: 13.5px; color: #94a3b8;">
-          Data: <strong>${escaparHTML(dados.hojeBR)}</strong> • Horário de pico: <strong>${escaparHTML(dados.picoHorario)}</strong>${dados.picoQtd > 0 ? ` (${dados.picoQtd} reg.)` : ""} • ${dados.movsHoje.length} hoje / ${movimentacoes.length} no total
-        </p>
+    <!-- ZONA 1: CABEÇALHO LIMPO -->
+    <div style="margin-bottom: 20px;">
+      <h2 style="margin: 0 0 6px; font-size: 26px; color: #f8fafc;">Visão Geral da Escola</h2>
+      <p style="font-size: 13.5px; color: #94a3b8; margin: 0;">
+        Data: <strong style="color: #e2e8f0;">${escaparHTML(dados.hojeBR)}</strong>
+        • Horário de pico: <strong style="color: #e2e8f0;">${escaparHTML(dados.picoHorario)}</strong>${dados.picoQtd > 0 ? ` (${dados.picoQtd} reg.)` : ""}
+        • ${dados.movsHoje.length} hoje / ${movimentacoes.length} no total
+      </p>
+    </div>
+
+    <!-- ZONA 2: AÇÕES RÁPIDAS (SEPARADAS DO TÍTULO) -->
+    <div style="
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 14px 16px;
+      margin-bottom: 26px;
+      background: #0b1324;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+    ">
+      <button
+        type="button"
+        onclick="abrirSubModalCadastroDashboard()"
+        style="background: #2563eb; color: #fff; border: none; padding: 11px 16px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
+      >
+        + Cadastrar aluno
+      </button>
+      <button
+        type="button"
+        onclick="abrirSubModalMovimentacaoDashboard()"
+        style="background: #0f172a; color: #e2e8f0; border: 1px solid #29415f; padding: 11px 16px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+      >
+        Entrada / Saída manual
+      </button>
+      <button
+        type="button"
+        onclick="exportarCsvHojeAdmin()"
+        style="background: #0f172a; color: #93c5fd; border: 1px solid #3b82f6; padding: 11px 16px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+      >
+        Baixar CSV hoje (${dados.movsHoje.length})
+      </button>
+      <button
+        type="button"
+        onclick="exportarCsvCompleto()"
+        style="background: #0f172a; color: #cbd5e1; border: 1px solid #334155; padding: 11px 16px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
+      >
+        Baixar CSV completo (${movimentacoes.length})
+      </button>
+    </div>
+
+    <!-- ZONA 3: KPIs EM GRADE FOLGADA -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 18px; margin-bottom: 28px;">
+      <div style="background: linear-gradient(145deg, #0b1729, #132847); border: 1px solid #3b82f6; border-radius: 14px; padding: 20px;">
+        <span style="font-size: 12.5px; color: #93c5fd; font-weight: 600;">Presentes agora</span>
+        <div style="font-size: 32px; font-weight: 700; color: #ffffff; margin: 10px 0 4px;">${dados.presentesAgora}</div>
+        <span style="font-size: 12px; color: #94a3b8;">${taxaPresenca}% da base total</span>
       </div>
 
-      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-        <button
-          type="button"
-          onclick="abrirTela('alunos')"
-          style="background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
-        >
-          + Cadastrar aluno
-        </button>
-        <button
-          type="button"
-          onclick="abrirTela('entrada')"
-          style="background: #0b1729; color: #e2e8f0; border: 1px solid #29415f; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-        >
-          Entrada / Saída manual
-        </button>
-        <button
-          type="button"
-          onclick="exportarCsvHojeAdmin()"
-          style="background: #0b1729; color: #93c5fd; border: 1px solid #3b82f6; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-        >
-          Baixar CSV hoje (${dados.movsHoje.length})
-        </button>
-        <button
-          type="button"
-          onclick="exportarCsvCompleto()"
-          style="background: #0b1729; color: #cbd5e1; border: 1px solid #334155; padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-        >
-          Baixar CSV completo (${movimentacoes.length})
-        </button>
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 20px;">
+        <span style="font-size: 12.5px; color: #94a3b8; font-weight: 600;">Entradas hoje</span>
+        <div style="font-size: 32px; font-weight: 700; color: #6ee7b7; margin: 10px 0 4px;">${dados.entradasHoje}</div>
+        <span style="font-size: 12px; color: #94a3b8;">${taxaEntrada}% da base cadastrada</span>
+      </div>
+
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 20px;">
+        <span style="font-size: 12.5px; color: #94a3b8; font-weight: 600;">Saídas hoje</span>
+        <div style="font-size: 32px; font-weight: 700; color: #fcd34d; margin: 10px 0 4px;">${dados.saidasHoje}</div>
+        <span style="font-size: 12px; color: #94a3b8;">${taxaSaida}% das entradas de hoje</span>
+      </div>
+
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 20px;">
+        <span style="font-size: 12.5px; color: #94a3b8; font-weight: 600;">Sem registro hoje</span>
+        <div style="font-size: 32px; font-weight: 700; color: #e2e8f0; margin: 10px 0 4px;">${dados.semRegistroHoje}</div>
+        <span style="font-size: 12px; color: #94a3b8;">Ausentes ou ainda não chegaram</span>
+      </div>
+
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 20px;">
+        <span style="font-size: 12.5px; color: #94a3b8; font-weight: 600;">Alunos cadastrados</span>
+        <div style="font-size: 32px; font-weight: 700; color: #60a5fa; margin: 10px 0 4px;">${dados.totalCadastrados}</div>
+        <span style="font-size: 12px; color: #94a3b8;">Total na base ativa</span>
       </div>
     </div>
 
-    <!-- KPIs EXECUTIVOS -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin-bottom: 22px;">
-      <div style="background: linear-gradient(145deg, #0b1729, #132847); border: 1px solid #3b82f6; border-radius: 12px; padding: 16px;">
-        <span style="font-size: 12px; color: #93c5fd; font-weight: 600;">Presentes agora</span>
-        <div style="font-size: 28px; font-weight: 700; color: #ffffff; margin: 6px 0 2px;">${dados.presentesAgora}</div>
-        <span style="font-size: 11.5px; color: #94a3b8;">${taxaPresenca}% da base total</span>
-      </div>
-
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
-        <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Entradas hoje</span>
-        <div style="font-size: 28px; font-weight: 700; color: #6ee7b7; margin: 6px 0 2px;">${dados.entradasHoje}</div>
-        <span style="font-size: 11.5px; color: #94a3b8;">${taxaEntrada}% da base cadastrada</span>
-      </div>
-
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
-        <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Saídas hoje</span>
-        <div style="font-size: 28px; font-weight: 700; color: #fcd34d; margin: 6px 0 2px;">${dados.saidasHoje}</div>
-        <span style="font-size: 11.5px; color: #94a3b8;">${taxaSaida}% das entradas de hoje</span>
-      </div>
-
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
-        <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Sem registro hoje</span>
-        <div style="font-size: 28px; font-weight: 700; color: #e2e8f0; margin: 6px 0 2px;">${dados.semRegistroHoje}</div>
-        <span style="font-size: 11.5px; color: #94a3b8;">Ausentes ou ainda não chegaram</span>
-      </div>
-
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 16px;">
-        <span style="font-size: 12px; color: #94a3b8; font-weight: 600;">Alunos cadastrados</span>
-        <div style="font-size: 28px; font-weight: 700; color: #60a5fa; margin: 6px 0 2px;">${dados.totalCadastrados}</div>
-        <span style="font-size: 11.5px; color: #94a3b8;">Total na base ativa</span>
-      </div>
-    </div>
-
-    <!-- TURMAS + PRESENTES AGORA -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; margin-bottom: 18px;">
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-          <h3 style="margin: 0; font-size: 16px;">Presença detalhada por turma</h3>
+    <!-- ZONA 4A: TURMAS + PRESENTES AGORA -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; margin-bottom: 28px;">
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 22px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+          <h3 style="margin: 0; font-size: 16.5px; color: #f8fafc;">Presença detalhada por turma</h3>
           <span style="font-size: 12px; color: #94a3b8;">${turmasNomes.length} turma(s)</span>
         </div>
         <div>
@@ -1042,38 +1149,38 @@ function mostrarTelaDashboard() {
         </div>
       </div>
 
-      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-          <h3 style="margin: 0; font-size: 16px;">Presentes na escola agora</h3>
-          <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 3px 8px; border-radius: 999px;">${dados.presentesAgora} ATIVO(S)</span>
+      <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 22px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+          <h3 style="margin: 0; font-size: 16.5px; color: #f8fafc;">Presentes na escola agora</h3>
+          <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 4px 10px; border-radius: 999px;">${dados.presentesAgora} ATIVO(S)</span>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 8px; max-height: 290px; overflow-y: auto;">
+        <div style="display: flex; flex-direction: column; gap: 10px; max-height: 300px; overflow-y: auto; padding-right: 4px;">
           ${presentesHtml}
         </div>
       </div>
     </div>
 
-    <!-- FEED DETALHADO COM FILTROS -->
-    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+    <!-- ZONA 4B: FEED DETALHADO COM FILTROS -->
+    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 14px; padding: 22px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
         <div>
-          <h3 style="margin: 0 0 2px; font-size: 16px;">Feed de Movimentações</h3>
-          <span id="dashboardFeedContador" style="font-size: 12px; color: #94a3b8;"></span>
+          <h3 style="margin: 0 0 3px; font-size: 16.5px; color: #f8fafc;">Feed de Movimentações</h3>
+          <span id="dashboardFeedContador" style="font-size: 12.5px; color: #94a3b8;"></span>
         </div>
-        <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 3px 9px; border-radius: 999px;">AO VIVO</span>
+        <span style="font-size: 11px; font-weight: 700; color: #6ee7b7; background: rgba(16, 185, 129, 0.14); padding: 4px 10px; border-radius: 999px;">AO VIVO</span>
       </div>
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px;">
         <input
           type="text"
           value="${escaparHTML(filtroDashboardBusca)}"
           oninput="atualizarFiltrosDashboard('busca', this.value)"
           placeholder="Buscar aluno, CPF ou turma..."
-          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+          style="padding: 10px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
         >
         <select
           onchange="atualizarFiltrosDashboard('tipo', this.value)"
-          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+          style="padding: 10px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
         >
           <option value="todos" ${filtroDashboardTipo === "todos" ? "selected" : ""}>Todos os tipos</option>
           <option value="Entrada" ${filtroDashboardTipo === "Entrada" ? "selected" : ""}>Apenas Entradas</option>
@@ -1081,14 +1188,14 @@ function mostrarTelaDashboard() {
         </select>
         <select
           onchange="atualizarFiltrosDashboard('turma', this.value)"
-          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+          style="padding: 10px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
         >
           <option value="todas" ${filtroDashboardTurma === "todas" ? "selected" : ""}>Todas as turmas</option>
           ${opcoesTurma}
         </select>
         <select
           onchange="atualizarFiltrosDashboard('limite', this.value)"
-          style="padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
+          style="padding: 10px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 13px;"
         >
           <option value="5" ${limiteFeedDashboard === 5 ? "selected" : ""}>Mostrar 5</option>
           <option value="10" ${limiteFeedDashboard === 10 ? "selected" : ""}>Mostrar 10</option>
@@ -1097,11 +1204,181 @@ function mostrarTelaDashboard() {
         </select>
       </div>
 
-      <div id="dashboardFeedContainer" style="display: flex; flex-direction: column; gap: 9px;"></div>
+      <div id="dashboardFeedContainer" style="display: flex; flex-direction: column; gap: 10px;"></div>
     </div>
   `;
 
   renderizarConteudoFeedDashboard();
+}
+
+// ==========================================
+// SUB-OVERLAYS DO DASHBOARD (CADASTRO / MOVIMENTAÇÃO)
+// ==========================================
+
+function abrirSubModalCadastroDashboard() {
+  garantirModaisDashboard();
+  const modal = document.getElementById("modalAcaoDashboardOverlay");
+  const titulo = document.getElementById("tituloSubModalDashboard");
+  const corpo = document.getElementById("conteudoSubModalDashboard");
+  if (!modal || !corpo) return;
+
+  if (titulo) titulo.textContent = "SchoolControl • Cadastrar aluno";
+  subModalDashboardAberto = true;
+  modal.style.display = "flex";
+
+  corpo.innerHTML = `
+    <form id="formCadastroAlunoDashboard" style="display: flex; flex-direction: column; gap: 16px;">
+      <div>
+        <label style="display: block; font-size: 12.5px; color: #cbd5e1; margin-bottom: 6px; font-weight: 600;">Nome completo</label>
+        <input id="dashNomeAluno" type="text" required placeholder="Ex: João Silva" style="width: 100%; padding: 12px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 14px;">
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
+        <div>
+          <label style="display: block; font-size: 12.5px; color: #cbd5e1; margin-bottom: 6px; font-weight: 600;">CPF</label>
+          <input id="dashCpfAluno" type="text" required maxlength="14" placeholder="000.000.000-00" style="width: 100%; padding: 12px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 14px;">
+        </div>
+        <div>
+          <label style="display: block; font-size: 12.5px; color: #cbd5e1; margin-bottom: 6px; font-weight: 600;">Turma</label>
+          <input id="dashTurmaAluno" type="text" required placeholder="Ex: 3º Ano A" style="width: 100%; padding: 12px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 14px;">
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
+        <button type="button" onclick="fecharSubModalDashboard()" style="background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 10px 16px; border-radius: 9px; font-weight: 600; cursor: pointer;">Cancelar</button>
+        <button type="submit" style="background: #2563eb; color: #fff; border: none; padding: 10px 18px; border-radius: 9px; font-weight: 700; cursor: pointer;">+ Salvar aluno</button>
+      </div>
+    </form>
+  `;
+
+  document.getElementById("dashCpfAluno")?.addEventListener("input", e => {
+    e.target.value = formatarCPF(e.target.value);
+  });
+
+  document.getElementById("formCadastroAlunoDashboard")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const nome = document.getElementById("dashNomeAluno").value.trim();
+    const cpfLimpo = limparCPF(document.getElementById("dashCpfAluno").value);
+    const turma = document.getElementById("dashTurmaAluno").value.trim();
+
+    if (!nome || !turma) return notificarSchoolControl("Preencha o nome e a turma do aluno.", "erro");
+    if (!validarCPF(cpfLimpo)) return notificarSchoolControl("CPF inválido. Verifique os dígitos informados.", "erro");
+    if (alunos.some(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo)) {
+      return notificarSchoolControl("Já existe um aluno cadastrado com este CPF.", "erro");
+    }
+
+    const novoAluno = {
+      id: (crypto?.randomUUID ? crypto.randomUUID() : cpfLimpo),
+      nome,
+      turma,
+      cpf: formatarCPF(cpfLimpo),
+      cpfLimpo
+    };
+
+    if (temFirestore()) {
+      try {
+        const { doc, setDoc } = window.firebaseFirestore;
+        await setDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo), {
+          id: novoAluno.id,
+          nome: novoAluno.nome,
+          turma: novoAluno.turma,
+          cpf: novoAluno.cpf,
+          cpf_limpo: cpfLimpo
+        }, { merge: true });
+      } catch (erro) {
+        console.error("Erro ao salvar aluno no Firestore:", erro);
+        return notificarSchoolControl("Falha ao salvar no Firestore.", "erro");
+      }
+    }
+
+    alunos.push(novoAluno);
+    salvarAlunosLocal();
+    atualizarResumo();
+    notificarSchoolControl(`Aluno ${nome} cadastrado com sucesso!`);
+    fecharSubModalDashboard();
+  });
+}
+
+function abrirSubModalMovimentacaoDashboard() {
+  garantirModaisDashboard();
+  const modal = document.getElementById("modalAcaoDashboardOverlay");
+  const titulo = document.getElementById("tituloSubModalDashboard");
+  const corpo = document.getElementById("conteudoSubModalDashboard");
+  if (!modal || !corpo) return;
+
+  if (titulo) titulo.textContent = "SchoolControl • Entrada / Saída manual";
+  subModalDashboardAberto = true;
+  modal.style.display = "flex";
+
+  const opcoes = alunos
+    .slice()
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+    .map(a => `<option value="${escaparHTML(limparCPF(a.cpfLimpo || a.cpf))}">${escaparHTML(a.nome)} — ${escaparHTML(a.turma)} (${escaparHTML(formatarCPF(a.cpfLimpo || a.cpf))})</option>`)
+    .join("");
+
+  corpo.innerHTML = alunos.length === 0
+    ? `<p style="color: #94a3b8; font-size: 14px;">Cadastre pelo menos um aluno antes de registrar movimentações.</p>`
+    : `
+      <div style="display: flex; flex-direction: column; gap: 18px;">
+        <div>
+          <label style="display: block; font-size: 12.5px; color: #cbd5e1; margin-bottom: 6px; font-weight: 600;">Selecione o aluno</label>
+          <select id="dashSelectAlunoMov" style="width: 100%; padding: 12px 13px; border-radius: 9px; border: 1px solid #334155; background: #080f1d; color: #f8fafc; font-size: 14px;">
+            ${opcoes}
+          </select>
+        </div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button type="button" onclick="registrarMovDashboard('Entrada')" style="flex: 1; background: #059669; color: #fff; border: 1px solid #10b981; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;">Registrar Entrada</button>
+          <button type="button" onclick="registrarMovDashboard('Saída')" style="flex: 1; background: #d97706; color: #fff; border: 1px solid #f59e0b; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;">Registrar Saída</button>
+        </div>
+      </div>
+    `;
+}
+
+async function registrarMovDashboard(tipo) {
+  const select = document.getElementById("dashSelectAlunoMov");
+  const cpfLimpo = limparCPF(select?.value);
+  const aluno = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
+  if (!aluno) return notificarSchoolControl("Selecione um aluno válido.", "erro");
+
+  const agora = new Date();
+  const dia = dataDeHoje();
+  const idDoc = `${dia}_${cpfLimpo}_${tipo}_${agora.getTime()}`;
+
+  const novaMov = {
+    id: idDoc,
+    alunoId: aluno.id || cpfLimpo,
+    cpf: formatarCPF(cpfLimpo),
+    cpfLimpo,
+    nome: aluno.nome,
+    turma: aluno.turma,
+    tipo,
+    dataHora: agora.toISOString(),
+    dia
+  };
+
+  if (temFirestore()) {
+    try {
+      const { doc, setDoc } = window.firebaseFirestore;
+      await setDoc(doc(window.firebaseDB, COL_MOVIMENTACOES, idDoc), {
+        id: idDoc,
+        aluno_id: novaMov.alunoId,
+        cpf: novaMov.cpf,
+        cpf_limpo: cpfLimpo,
+        nome: novaMov.nome,
+        turma: novaMov.turma,
+        tipo: novaMov.tipo,
+        data_hora: novaMov.dataHora,
+        dia: novaMov.dia
+      });
+    } catch (erro) {
+      console.error("Erro ao registrar movimentação no Firestore:", erro);
+      return notificarSchoolControl("Falha ao registrar no Firestore.", "erro");
+    }
+  }
+
+  movimentacoes.unshift(novaMov);
+  salvarMovimentacoesLocal();
+  atualizarResumo();
+  notificarSchoolControl(`${tipo} de ${aluno.nome} registrada!`);
+  fecharSubModalDashboard();
 }
 
 function exportarCsvHojeAdmin() {
@@ -1153,11 +1430,7 @@ function mostrarTelaAlunos() {
         <h2 style="margin-bottom: 4px;">Gerenciar Alunos</h2>
         <p style="font-size: 13.5px; color: #94a3b8;">Cadastre, pesquise ou remova alunos sincronizados com o Firestore.</p>
       </div>
-      <button
-        type="button"
-        onclick="excluirTodosAlunos()"
-        style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;"
-      >
+      <button type="button" onclick="excluirTodosAlunos()" style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;">
         Excluir todos os alunos
       </button>
     </div>
@@ -1193,8 +1466,7 @@ function mostrarTelaAlunos() {
     </div>
   `;
 
-  const inputCpf = document.getElementById("cpfAluno");
-  inputCpf?.addEventListener("input", e => {
+  document.getElementById("cpfAluno")?.addEventListener("input", e => {
     e.target.value = formatarCPF(e.target.value);
   });
 
@@ -1229,26 +1501,12 @@ function atualizarListaAlunos() {
   container.innerHTML = filtrados.map(a => {
     const cpfLimpo = limparCPF(a.cpfLimpo || a.cpf);
     return `
-      <div style="
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 10px;
-        padding: 12px 14px;
-        border-radius: 10px;
-        background: #080f1d;
-        border: 1px solid #1e2f48;
-      ">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #080f1d; border: 1px solid #1e2f48;">
         <div>
           <strong style="color: #f8fafc; font-size: 14.5px; display: block;">${escaparHTML(a.nome)}</strong>
           <span style="color: #94a3b8; font-size: 12.5px;">CPF: ${escaparHTML(formatarCPF(cpfLimpo))} • Turma: ${escaparHTML(a.turma || "Sem turma")}</span>
         </div>
-        <button
-          type="button"
-          onclick="excluirAluno('${escaparHTML(cpfLimpo)}')"
-          style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 7px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;"
-        >
+        <button type="button" onclick="excluirAluno('${escaparHTML(cpfLimpo)}')" style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 7px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;">
           Excluir
         </button>
       </div>
@@ -1410,18 +1668,10 @@ function mostrarTelaMovimentacao() {
           </select>
         </div>
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-          <button
-            type="button"
-            onclick="registrarMovimentacaoManual('Entrada')"
-            style="flex: 1; background: #059669; color: #fff; border: 1px solid #10b981; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;"
-          >
+          <button type="button" onclick="registrarMovimentacaoManual('Entrada')" style="flex: 1; background: #059669; color: #fff; border: 1px solid #10b981; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;">
             Registrar Entrada
           </button>
-          <button
-            type="button"
-            onclick="registrarMovimentacaoManual('Saída')"
-            style="flex: 1; background: #d97706; color: #fff; border: 1px solid #f59e0b; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;"
-          >
+          <button type="button" onclick="registrarMovimentacaoManual('Saída')" style="flex: 1; background: #d97706; color: #fff; border: 1px solid #f59e0b; padding: 12px 16px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer;">
             Registrar Saída
           </button>
         </div>
@@ -1502,36 +1752,14 @@ function mostrarHistorico() {
       const isEntrada = m.tipo === "Entrada";
       const dataStr = new Date(m.dataHora || m.data_hora).toLocaleString("pt-BR");
       return `
-        <div style="
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: 10px;
-          padding: 12px 14px;
-          border-radius: 10px;
-          background: #080f1d;
-          border: 1px solid #1e2f48;
-        ">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #080f1d; border: 1px solid #1e2f48;">
           <div>
             <strong style="color: #f8fafc; font-size: 14px; display: block;">${escaparHTML(m.nome)}</strong>
             <span style="color: #94a3b8; font-size: 12.5px;">${escaparHTML(m.turma || "Sem turma")} • CPF: ${escaparHTML(m.cpf || "")} • ${escaparHTML(dataStr)}</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="
-              padding: 4px 10px;
-              border-radius: 999px;
-              font-size: 12px;
-              font-weight: 700;
-              background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"};
-              color: ${isEntrada ? "#6ee7b7" : "#fcd34d"};
-              border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};
-            ">${escaparHTML(m.tipo)}</span>
-            <button
-              type="button"
-              onclick="excluirMovimentacao('${escaparHTML(m.id)}')"
-              style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;"
-            >
+            <span style="padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: ${isEntrada ? "rgba(16, 185, 129, 0.16)" : "rgba(245, 158, 11, 0.16)"}; color: ${isEntrada ? "#6ee7b7" : "#fcd34d"}; border: 1px solid ${isEntrada ? "#10b981" : "#f59e0b"};">${escaparHTML(m.tipo)}</span>
+            <button type="button" onclick="excluirMovimentacao('${escaparHTML(m.id)}')" style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">
               Excluir
             </button>
           </div>
@@ -1546,11 +1774,7 @@ function mostrarHistorico() {
         <p style="font-size: 13.5px; color: #94a3b8;">Total de ${lista.length} registros.</p>
       </div>
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-        <button
-          type="button"
-          onclick="excluirHistoricoInteiro()"
-          style="background: rgba(220, 38, 38, 0.18); color: #fca5a5; border: 1px solid #ef4444; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;"
-        >
+        <button type="button" onclick="excluirHistoricoInteiro()" style="background: rgba(220, 38, 38, 0.18); color: #fca5a5; border: 1px solid #ef4444; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;">
           Excluir histórico inteiro
         </button>
       </div>
@@ -1668,7 +1892,13 @@ function exportarCsvCompleto() {
 }
 
 // ==========================================
-// INICIALIZAÇÃO
+// INICIALIZAÇÃO E ATALHOS DE TECLADO
 // ==========================================
+
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  if (subModalDashboardAberto) fecharSubModalDashboard();
+  else if (dashboardModalAberto) fecharModalDashboard();
+});
 
 document.addEventListener("DOMContentLoaded", verificarSessaoAdmin);
