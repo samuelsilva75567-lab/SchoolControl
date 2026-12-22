@@ -89,7 +89,17 @@
                 </div>
                 <div class="sc-topbar-right">
                     <button type="button" id="btnAbrirDashboardTopo" class="btn-dashboard-topo" onclick="abrirTela('dashboard')">
-                        ▦ Dashboard <span class="badge-ao-vivo">AO VIVO</span>
+                        <svg class="dash-btn-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 3v18h18"></path>
+                            <path d="M7 16v-5"></path>
+                            <path d="M12 16V8"></path>
+                            <path d="M17 16v-3"></path>
+                        </svg>
+                        <span>Dashboard</span>
+                        <span class="badge-ao-vivo-topo">
+                            <span class="live-dot"></span>
+                            AO VIVO
+                        </span>
                     </button>
                     <button type="button" class="btn-qr-topo" onclick="abrirPaginaQrCode()">Abrir tela do QR ↗</button>
                     <div class="sc-avatar" title="Administrador">A</div>
