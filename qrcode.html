@@ -3,80 +3,294 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SchoolControl | QR Code Oficial</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
 
-    <title>SchoolControl | QR Code Oficial da Escola</title>
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            background: #060b16;
+            color: #f8fafc;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
 
-    <link rel="stylesheet" href="qrcode.css">
+        .qr-topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 18px 28px;
+            border-bottom: 1px solid #16253f;
+            background: #091120;
+        }
+
+        .qr-brand h1 {
+            font-size: 22px;
+            color: #ffffff;
+            line-height: 1.1;
+        }
+
+        .qr-brand h1 span {
+            color: #3b82f6;
+        }
+
+        .qr-brand p {
+            font-size: 12.5px;
+            color: #7c93b5;
+            margin-top: 2px;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid #10b981;
+            color: #6ee7b7;
+            padding: 7px 14px;
+            border-radius: 999px;
+            font-size: 12.5px;
+            font-weight: 700;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: #10b981;
+            box-shadow: 0 0 8px rgba(16, 185, 129, 0.8);
+        }
+
+        .qr-main {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 28px 20px;
+        }
+
+        .qr-card {
+            width: 100%;
+            max-width: 780px;
+            background: #0b1426;
+            border: 1px solid #1e3352;
+            border-radius: 18px;
+            padding: 36px 32px;
+            text-align: center;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+        }
+
+        .qr-card h2 {
+            font-size: 28px;
+            color: #ffffff;
+            margin-bottom: 8px;
+        }
+
+        .qr-card .subtitle {
+            font-size: 14.5px;
+            color: #94a3b8;
+            margin-bottom: 28px;
+        }
+
+        .qr-stage-wrapper {
+            border: 1px dashed #1e3a5f;
+            border-radius: 16px;
+            padding: 32px 20px;
+            background: radial-gradient(circle at center, rgba(37, 99, 235, 0.08), rgba(6, 11, 22, 0.4) 70%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 22px;
+        }
+
+        .qr-stage {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 14px;
+            border-radius: 22px;
+            background: rgba(37, 99, 235, 0.08);
+            border: 1px solid rgba(96, 165, 250, 0.35);
+            box-shadow: 0 18px 42px rgba(2, 6, 23, 0.55);
+        }
+
+        .qr-stage::before,
+        .qr-stage::after {
+            content: "";
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border-color: #38bdf8;
+            pointer-events: none;
+        }
+
+        .qr-stage::before {
+            top: -2px;
+            left: -2px;
+            border-top: 2.5px solid;
+            border-left: 2.5px solid;
+            border-top-left-radius: 10px;
+        }
+
+        .qr-stage::after {
+            bottom: -2px;
+            right: -2px;
+            border-bottom: 2.5px solid;
+            border-right: 2.5px solid;
+            border-bottom-right-radius: 10px;
+        }
+
+        .qr-box {
+            background: #ffffff;
+            padding: 20px;
+            border-radius: 14px;
+            line-height: 0;
+        }
+
+        .qr-box img,
+        .qr-box canvas {
+            display: block;
+            image-rendering: pixelated;
+        }
+
+        .qr-hint {
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 12px;
+            background: #0d192e;
+            border: 1px solid #1b3152;
+            border-radius: 10px;
+            padding: 14px 16px;
+            color: #cbd5e1;
+            font-size: 13.5px;
+            margin-bottom: 18px;
+            text-align: left;
+        }
+
+        .hint-ico {
+            width: 24px;
+            height: 24px;
+            min-width: 24px;
+            border-radius: 999px;
+            border: 1px solid #3b82f6;
+            color: #60a5fa;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 13px;
+        }
+
+        .btn-imprimir {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(90deg, #1d4ed8, #2563eb);
+            border: 1px solid #60a5fa;
+            border-radius: 10px;
+            color: #ffffff;
+            font-size: 14.5px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: filter 0.2s ease, transform 0.15s ease;
+        }
+
+        .btn-imprimir:hover {
+            filter: brightness(1.08);
+            transform: translateY(-1px);
+        }
+
+        @media print {
+            body {
+                background: #ffffff;
+                color: #000000;
+            }
+            .qr-topbar,
+            .btn-imprimir,
+            .qr-hint {
+                display: none !important;
+            }
+            .qr-card {
+                border: none;
+                box-shadow: none;
+                background: #ffffff;
+            }
+            .qr-card h2 {
+                color: #000000;
+            }
+            .qr-card .subtitle {
+                color: #333333;
+            }
+            .qr-stage-wrapper,
+            .qr-stage {
+                border: none;
+                background: none;
+                box-shadow: none;
+                padding: 0;
+            }
+            .qr-stage::before,
+            .qr-stage::after {
+                display: none;
+            }
+        }
+    </style>
 </head>
 <body>
 
-    <main class="leitor-container">
+    <header class="qr-topbar">
+        <div class="qr-brand">
+            <h1>School<span>Control</span></h1>
+            <p>Controle de entrada e saída</p>
+        </div>
+        <div class="status-badge">
+            <span class="status-dot"></span>
+            QR Code ativo
+        </div>
+    </header>
 
-        <header class="leitor-header">
-            <div class="logo">
-                <h1>School<span>Control</span></h1>
-                <p>Controle de entrada e saída</p>
-            </div>
+    <main class="qr-main">
+        <section class="qr-card">
+            <h2>QR Code Oficial da Escola</h2>
+            <p class="subtitle">Aponte a câmera do seu celular para o QR Code abaixo para liberar sua entrada.</p>
 
-            <div class="status-sistema">
-                <span class="status-indicador"></span>
-                <span id="badgeStatus">QR Code ativo</span>
-            </div>
-        </header>
-
-        <section class="leitor-conteudo">
-
-            <!-- MODO 1: EXIBIÇÃO DO QR CODE OFICIAL DA ESCOLA -->
-            <div id="painelQrEscola" class="painel-camera">
-                <div class="titulo-leitor">
-                    <h2>QR Code Oficial da Escola</h2>
-                    <p>
-                        Aponte a câmera do seu celular para o QR Code abaixo
-                        para liberar sua entrada.
-                    </p>
+            <div class="qr-stage-wrapper">
+                <div class="qr-stage">
+                    <div class="qr-box" id="qrCodeContainer"></div>
                 </div>
-
-                <div class="camera-area" style="padding: 24px; flex-direction: column;">
-                    <div id="qrcodeContainer" style="background: #ffffff; padding: 18px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center;">
-                        <p style="color: #080d18; font-weight: bold;">Carregando QR Code...</p>
-                    </div>
-                </div>
-
-                <div class="instrucoes-camera">
-                    <span class="icone-info">i</span>
-                    <p id="textoInstrucaoQr">
-                        Utilize a câmera do seu celular para escanear o código acima.
-                    </p>
-                </div>
-
-                <button id="btnImprimirQr" type="button" class="botao-iniciar" onclick="window.print()">
-                    Imprimir QR Code
-                </button>
             </div>
 
-            <!-- MODO 2: TELA EXIBIDA NO CELULAR DO ALUNO APÓS LER O QR CODE -->
-            <div id="resultadoLeitura" class="resultado-leitura" style="display: none;">
-                <div id="mensagemResultado"></div>
+            <div class="qr-hint">
+                <span class="hint-ico">i</span>
+                <span>Utilize a câmera do seu celular para escanear o código acima.</span>
             </div>
 
-            <p id="statusLeitor" class="mensagem-status">
-                Sistema pronto.
-            </p>
-
+            <button type="button" class="btn-imprimir" onclick="window.print()">Imprimir QR Code</button>
         </section>
-
-        <footer class="leitor-footer">
-            <p>SchoolControl © 2026</p>
-            <p>Sistema de controle escolar</p>
-        </footer>
-
     </main>
 
-    <!-- Biblioteca leve para gerar o QR Code oficial na tela -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <!-- FIREBASE + LEITOR QR -->
-    <script type="module" src="./firebase-config.js"></script>
-    <script src="qrcode.js"></script>
+    <script>
+        const CHAVE_QR_PADRAO = "SCHOOLCONTROL-A30DC0FB-F9E9-467A-886D-542D9B820F67";
 
+        document.addEventListener("DOMContentLoaded", () => {
+            const container = document.getElementById("qrCodeContainer");
+            if (!container) return;
+
+            new QRCode(container, {
+                text: CHAVE_QR_PADRAO,
+                width: 260,
+                height: 260,
+                colorDark: "#000000",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        });
+    </script>
 </body>
 </html>
