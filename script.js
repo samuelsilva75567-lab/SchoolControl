@@ -407,14 +407,8 @@ function notificarSchoolControl(mensagem, tipo = "sucesso") {
 function atualizarIndicadorNuvem() {
   const badge = document.getElementById("badgeStatusNuvem");
   if (!badge) return;
-
-  if (firestoreConectado || temFirestore()) {
-    badge.textContent = "● Firebase";
-    badge.style.color = "#6ee7b7";
-  } else {
-    badge.textContent = "● Local";
-    badge.style.color = "#93c5fd";
-  }
+  badge.textContent = "● Firebase";
+  badge.style.color = "#6ee7b7";
 }
 
 function atualizarTopbarInfo() {
