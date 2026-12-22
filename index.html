@@ -59,10 +59,6 @@
                 <button type="button" onclick="abrirTela('historico')">
                     <span class="nav-ico">◷</span> Histórico
                 </button>
-                <button type="button" id="btnAbrirDashboardTopo" onclick="abrirTela('dashboard')" class="nav-dashboard">
-                    <span class="nav-ico">▦</span> Dashboard
-                    <span class="badge-ao-vivo">AO VIVO</span>
-                </button>
             </nav>
 
             <div class="sc-sidebar-actions">
@@ -92,6 +88,9 @@
                     <span id="topbarPico">Horário de pico: —</span>
                 </div>
                 <div class="sc-topbar-right">
+                    <button type="button" id="btnAbrirDashboardTopo" class="btn-dashboard-topo" onclick="abrirTela('dashboard')">
+                        ▦ Dashboard <span class="badge-ao-vivo">AO VIVO</span>
+                    </button>
                     <button type="button" class="btn-qr-topo" onclick="abrirPaginaQrCode()">Abrir tela do QR ↗</button>
                     <div class="sc-avatar" title="Administrador">A</div>
                 </div>
@@ -114,7 +113,7 @@
                     </div>
                 </section>
 
-                <!-- CONTEÚDO DINÂMICO DAS ABAS E DO DASHBOARD -->
+                <!-- CONTEÚDO DINÂMICO DAS ABAS -->
                 <section id="areaConteudo"></section>
             </main>
         </div>

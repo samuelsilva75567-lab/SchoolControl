@@ -11,6 +11,7 @@ const COL_MOVIMENTACOES = "sc_movimentacoes";
 const COL_CONFIG = "sc_config";
 
 let telaAtualAdmin = "inicio";
+let dashboardOverlayAberto = false;
 let subModalDashboardAberto = false;
 
 let alunos = [];
@@ -171,11 +172,13 @@ async function sincronizarCredenciaisFirestore() {
 
 function atualizarTelaAtiva() {
   atualizarTopbarInfo();
+  if (dashboardOverlayAberto) {
+    mostrarTelaDashboard();
+  }
   if (telaAtualAdmin === "inicio") mostrarTelaInicio();
   else if (telaAtualAdmin === "alunos") atualizarListaAlunos();
   else if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
   else if (telaAtualAdmin === "historico") mostrarHistorico();
-  else if (telaAtualAdmin === "dashboard") mostrarTelaDashboard();
 }
 
 function iniciarEscutaFirestore() {
@@ -250,8 +253,41 @@ function iniciarEscutaFirestore() {
 }
 
 // ==========================================
-// SUB-OVERLAY DE AÇÃO DO DASHBOARD
+// OVERLAY EXCLUSIVO DO DASHBOARD + SUB-OVERLAY
 // ==========================================
+
+function garantirOverlayDashboard() {
+  if (document.getElementById("dashboardOverlay")) return;
+
+  const overlay = document.createElement("div");
+  overlay.id = "dashboardOverlay";
+  overlay.className = "dashboard-overlay";
+  overlay.onclick = event => {
+    if (event.target === overlay && !subModalDashboardAberto) {
+      fecharOverlayDashboard();
+    }
+  };
+  overlay.innerHTML = `
+    <div class="dashboard-modal-card">
+      <div class="dashboard-modal-topo">
+        <h2>SchoolControl • Dashboard Operacional</h2>
+        <button type="button" class="dashboard-modal-fechar" onclick="fecharOverlayDashboard()">✕ Fechar</button>
+      </div>
+      <div id="conteudoOverlayDashboard"></div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+}
+
+function fecharOverlayDashboard() {
+  const overlay = document.getElementById("dashboardOverlay");
+  if (overlay) overlay.style.display = "none";
+  dashboardOverlayAberto = false;
+  if (telaAtualAdmin === "dashboard") {
+    telaAtualAdmin = "inicio";
+    atualizarBotoesAtivos("inicio");
+  }
+}
 
 function garantirSubModalDashboard() {
   if (document.getElementById("modalAcaoDashboardOverlay")) return;
@@ -279,7 +315,7 @@ function fecharSubModalDashboard() {
   const modal = document.getElementById("modalAcaoDashboardOverlay");
   if (modal) modal.style.display = "none";
   subModalDashboardAberto = false;
-  if (telaAtualAdmin === "dashboard") {
+  if (dashboardOverlayAberto) {
     mostrarTelaDashboard();
   }
 }
@@ -437,6 +473,7 @@ function verificarSessaoAdmin() {
   if (logado) {
     telaLogin.style.display = "none";
     painel.style.display = "grid";
+    garantirOverlayDashboard();
     garantirSubModalDashboard();
     iniciarEscutaFirestore();
     atualizarIndicadorNuvem();
@@ -467,6 +504,8 @@ document.getElementById("formLoginAdmin")?.addEventListener("submit", function (
 });
 
 function sairDoPainel() {
+  fecharSubModalDashboard();
+  fecharOverlayDashboard();
   sessionStorage.removeItem("schoolcontrol_admin_logado");
   document.getElementById("senhaAdmin").value = "";
   verificarSessaoAdmin();
@@ -597,19 +636,30 @@ function controlarVisibilidadeResumo(tela) {
 }
 
 function abrirTela(tela) {
+  atualizarTopbarInfo();
+
+  if (tela === "dashboard") {
+    garantirOverlayDashboard();
+    garantirSubModalDashboard();
+    telaAtualAdmin = "dashboard";
+    dashboardOverlayAberto = true;
+    document.getElementById("dashboardOverlay").style.display = "flex";
+    mostrarTelaDashboard();
+    return;
+  }
+
+  fecharOverlayDashboard();
   telaAtualAdmin = tela;
   const area = document.getElementById("areaConteudo");
   if (!area) return;
 
   atualizarBotoesAtivos(tela);
   controlarVisibilidadeResumo(tela);
-  atualizarTopbarInfo();
 
   if (tela === "inicio") mostrarTelaInicio();
   else if (tela === "alunos") mostrarTelaAlunos();
   else if (tela === "entrada") mostrarTelaMovimentacao();
   else if (tela === "historico") mostrarHistorico();
-  else if (tela === "dashboard") mostrarTelaDashboard();
 }
 
 // ==========================================
@@ -728,7 +778,7 @@ function mostrarTelaInicio() {
 }
 
 // ==========================================
-// DASHBOARD OPERACIONAL (GRELHA DA IMAGEM)
+// DASHBOARD OPERACIONAL (OVERLAY)
 // ==========================================
 
 function atualizarFiltrosDashboard(campo, valor) {
@@ -830,7 +880,8 @@ function renderizarGraficoHorasSVG(seriesPorHora) {
 }
 
 function mostrarTelaDashboard() {
-  const area = document.getElementById("areaConteudo");
+  garantirOverlayDashboard();
+  const area = document.getElementById("conteudoOverlayDashboard");
   if (!area) return;
 
   const dados = calcularMetricasDashboard();
@@ -1540,9 +1591,9 @@ function exportarCsvCompleto() {
 }
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && subModalDashboardAberto) {
-    fecharSubModalDashboard();
-  }
+  if (event.key !== "Escape") return;
+  if (subModalDashboardAberto) fecharSubModalDashboard();
+  else if (dashboardOverlayAberto) fecharOverlayDashboard();
 });
 
 document.addEventListener("DOMContentLoaded", verificarSessaoAdmin);

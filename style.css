@@ -751,3 +751,71 @@ button {
         grid-template-columns: 1fr;
     }
 }
+.btn-dashboard-topo {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: linear-gradient(135deg, #1d4ed8, #2563eb);
+    border: 1px solid #60a5fa;
+    color: #ffffff;
+    padding: 8px 14px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-dashboard-topo:hover {
+    filter: brightness(1.08);
+}
+
+.dashboard-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 15, 0.84);
+    backdrop-filter: blur(5px);
+    z-index: 9600;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+}
+
+.dashboard-modal-card {
+    width: min(1320px, 100%);
+    max-height: 92vh;
+    overflow-y: auto;
+    background: #071020;
+    border: 1px solid #243b5c;
+    border-radius: 16px;
+    padding: 22px;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72);
+}
+
+.dashboard-modal-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #1b2e4b;
+}
+
+.dashboard-modal-topo h2 {
+    margin: 0;
+    font-size: 18px;
+    color: #f8fafc;
+}
+
+.dashboard-modal-fechar {
+    background: #101d33;
+    border: 1px solid #2d476f;
+    color: #e2e8f0;
+    padding: 7px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
