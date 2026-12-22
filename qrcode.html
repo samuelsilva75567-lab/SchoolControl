@@ -282,14 +282,12 @@
             const container = document.getElementById("qrCodeContainer");
             if (!container) return;
 
-            // Monta automaticamente a URL base do site (ex.: https://usuario.github.io/repositorio)
             const baseUrl = window.location.href
                 .replace(/qrcode\.html.*$/, "")
                 .replace(/[?#].*$/, "")
                 .replace(/\/$/, "");
 
-            // Troque "aluno.html" pelo nome real da página que o aluno deve abrir
-            const urlFinal = `${baseUrl}/aluno.html?chave=${encodeURIComponent(CHAVE_QR_PADRAO)}`;
+            const urlFinal = `${baseUrl}/?chave=${encodeURIComponent(CHAVE_QR_PADRAO)}`;
 
             new QRCode(container, {
                 text: urlFinal,
