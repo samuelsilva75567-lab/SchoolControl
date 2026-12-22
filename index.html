@@ -14,8 +14,10 @@
             <div class="login-brand">
                 <div class="brand-icon">🎓</div>
                 <h1>School<span>Control</span></h1>
-                <p>Cadastro e Registro do Aluno</p>
+                <p id="subtituloAlunoQR">Cadastro e Registro do Aluno</p>
             </div>
+
+            <div id="statusAlunoQR" style="display: none; margin: 12px 0; padding: 14px 16px; border-radius: 10px; font-size: 14px; font-weight: 600; text-align: center; line-height: 1.45;"></div>
 
             <form id="formCadastroAlunoQR" onsubmit="registrarAlunoViaQR(event)">
                 <label for="nomeAlunoQR">Nome completo</label>
@@ -27,16 +29,12 @@
                 <label for="cpfAlunoQR">CPF</label>
                 <input id="cpfAlunoQR" type="text" inputmode="numeric" required placeholder="000.000.000-00" oninput="this.value = formatarCPF(this.value)">
 
-                <label for="tipoMovQR">Movimentação</label>
-                <select id="tipoMovQR">
-                    <option value="Entrada">Entrada</option>
-                    <option value="Saída">Saída</option>
-                </select>
-
-                <div id="statusAlunoQR" class="login-erro" style="display: none;"></div>
-
-                <button type="submit" class="btn-login">Confirmar Registro</button>
+                <button type="submit" class="btn-login">Liberar Acesso</button>
             </form>
+
+            <button type="button" id="btnTrocarAlunoQR" onclick="trocarAlunoSalvoQR()" style="display: none; width: 100%; margin-top: 12px; background: transparent; border: 1px solid #334155; color: #94a3b8; padding: 10px; border-radius: 8px; font-size: 13px; cursor: pointer;">
+                Não é você? Trocar aluno
+            </button>
         </div>
     </div>
 

@@ -3,6 +3,7 @@
 // ==========================================
 
 const CHAVE_QR_PADRAO = "SCHOOLCONTROL-A30DC0FB-F9E9-467A-886D-542D9B820F67";
+const CHAVE_ALUNO_SALVO_QR = "schoolcontrol_aluno_salvo";
 
 const COL_ALUNOS = "sc_alunos";
 const COL_MOVIMENTACOES = "sc_movimentacoes";
@@ -559,47 +560,112 @@ function abrirPaginaQrCode() {
 }
 
 // ==========================================
-// CADASTRO E REGISTRO DO ALUNO VIA QR CODE
+// CADASTRO E REGISTRO AUTOMÁTICO DO ALUNO VIA QR CODE
 // ==========================================
 
-async function registrarAlunoViaQR(event) {
-  event.preventDefault();
-
+function mostrarStatusAlunoQR(msg, estilo = "sucesso") {
   const statusBox = document.getElementById("statusAlunoQR");
-  const nome = document.getElementById("nomeAlunoQR")?.value.trim() || "";
-  const turma = document.getElementById("turmaAlunoQR")?.value.trim() || "";
-  const cpfLimpo = limparCPF(document.getElementById("cpfAlunoQR")?.value || "");
-  const tipo = document.getElementById("tipoMovQR")?.value || "Entrada";
+  if (!statusBox) return;
+  statusBox.textContent = msg;
+  statusBox.style.display = "block";
 
-  const mostrarStatus = (msg, erro = false) => {
-    if (!statusBox) return;
-    statusBox.textContent = msg;
-    statusBox.style.display = "block";
-    statusBox.style.color = erro ? "#fca5a5" : "#6ee7b7";
-  };
+  if (estilo === "sucesso") {
+    statusBox.style.background = "rgba(16, 185, 129, 0.14)";
+    statusBox.style.border = "1px solid #10b981";
+    statusBox.style.color = "#6ee7b7";
+  } else if (estilo === "aviso") {
+    statusBox.style.background = "rgba(245, 158, 11, 0.14)";
+    statusBox.style.border = "1px solid #f59e0b";
+    statusBox.style.color = "#fcd34d";
+  } else {
+    statusBox.style.background = "rgba(239, 68, 68, 0.14)";
+    statusBox.style.border = "1px solid #ef4444";
+    statusBox.style.color = "#fca5a5";
+  }
+}
 
+function trocarAlunoSalvoQR() {
+  localStorage.removeItem(CHAVE_ALUNO_SALVO_QR);
+  const form = document.getElementById("formCadastroAlunoQR");
+  const btnTrocar = document.getElementById("btnTrocarAlunoQR");
+  const subtitulo = document.getElementById("subtituloAlunoQR");
+  const statusBox = document.getElementById("statusAlunoQR");
+  if (form) {
+    form.reset();
+    form.style.display = "block";
+  }
+  if (btnTrocar) btnTrocar.style.display = "none";
+  if (subtitulo) subtitulo.textContent = "Cadastro e Registro do Aluno";
+  if (statusBox) statusBox.style.display = "none";
+}
+
+async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }) {
   if (!nome || !turma) {
-    mostrarStatus("Preencha nome e turma.", true);
-    return;
+    mostrarStatusAlunoQR("Preencha nome e turma.", "erro");
+    return false;
   }
 
   if (!validarCPF(cpfLimpo)) {
-    mostrarStatus("CPF inválido. Verifique os dígitos.", true);
-    return;
+    mostrarStatusAlunoQR("CPF inválido. Verifique os dígitos.", "erro");
+    return false;
   }
 
   const params = new URLSearchParams(window.location.search);
   const chaveRecebida = params.get("chave") || CHAVE_QR_PADRAO;
   if (chaveRecebida !== CHAVE_QR_PADRAO) {
-    mostrarStatus("QR Code inválido ou expirado.", true);
-    return;
+    mostrarStatusAlunoQR("QR Code inválido ou expirado.", "erro");
+    return false;
   }
 
-  const cpfFormatado = formatarCPF(cpfLimpo);
   const agora = new Date();
   const dia = dataDeHoje();
+  const agoraMs = agora.getTime();
+  const TEMPO_BLOQUEIO_MS = 2 * 60 * 1000; // 2 minutos
+
+  const chaveCache = `sc_ultimo_reg_${dia}_${cpfLimpo}`;
+  let ultimoTipo = null;
+  let ultimaHoraMs = 0;
+
+  try {
+    const salvo = JSON.parse(localStorage.getItem(chaveCache) || "null");
+    if (salvo && salvo.tipo && salvo.timestamp) {
+      ultimoTipo = salvo.tipo;
+      ultimaHoraMs = Number(salvo.timestamp) || 0;
+    }
+  } catch {}
+
+  const movsHojeCpf = movimentacoes
+    .filter(m => m.dia === dia && limparCPF(m.cpfLimpo || m.cpf) === cpfLimpo)
+    .sort((a, b) => new Date(b.dataHora || b.data_hora) - new Date(a.dataHora || a.data_hora));
+
+  if (movsHojeCpf.length > 0) {
+    const tsLista = new Date(movsHojeCpf[0].dataHora || movsHojeCpf[0].data_hora).getTime();
+    if (tsLista > ultimaHoraMs) {
+      ultimaHoraMs = tsLista;
+      ultimoTipo = movsHojeCpf[0].tipo;
+    }
+  }
+
+  // Trava de 2 minutos
+  if (ultimaHoraMs > 0) {
+    const decorrido = agoraMs - ultimaHoraMs;
+    if (decorrido < TEMPO_BLOQUEIO_MS) {
+      const restanteSeg = Math.ceil((TEMPO_BLOQUEIO_MS - decorrido) / 1000);
+      const min = Math.floor(restanteSeg / 60);
+      const seg = String(restanteSeg % 60).padStart(2, "0");
+      mostrarStatusAlunoQR(
+        `${ultimoTipo} já registrada para ${nome}! Aguarde ${min}:${seg} para registrar novamente.`,
+        "aviso"
+      );
+      return false;
+    }
+  }
+
+  // Alterna automaticamente entre Entrada e Saída
+  const tipo = ultimoTipo === "Entrada" ? "Saída" : "Entrada";
+  const cpfFormatado = formatarCPF(cpfLimpo);
   const agoraIso = agora.toISOString();
-  const idDocMov = `${dia}_${cpfLimpo}_${tipo}_${agora.getTime()}`;
+  const idDocMov = `${dia}_${cpfLimpo}_${tipo}_${agoraMs}`;
 
   const alunoExistente = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
   const novoAluno = {
@@ -659,13 +725,58 @@ async function registrarAlunoViaQR(event) {
       salvarMovimentacoesLocal();
     }
 
-    document.getElementById("formCadastroAlunoQR")?.reset();
-    mostrarStatus(`${tipo} registrada com sucesso para ${nome}!`);
+    localStorage.setItem(CHAVE_ALUNO_SALVO_QR, JSON.stringify({ nome, turma, cpfLimpo }));
+    localStorage.setItem(chaveCache, JSON.stringify({ tipo, timestamp: agoraMs }));
+
+    const form = document.getElementById("formCadastroAlunoQR");
+    const btnTrocar = document.getElementById("btnTrocarAlunoQR");
+    const subtitulo = document.getElementById("subtituloAlunoQR");
+    if (form) form.style.display = "none";
+    if (btnTrocar) btnTrocar.style.display = "block";
+    if (subtitulo) subtitulo.textContent = `${nome} • ${turma}`;
+
+    if (tipo === "Entrada") {
+      mostrarStatusAlunoQR(`✓ Entrada liberada para ${nome}!`, "sucesso");
+    } else {
+      mostrarStatusAlunoQR(`✓ Saída registrada para ${nome}!`, "sucesso");
+    }
+    return true;
   } catch (err) {
     console.error("Erro ao registrar aluno via QR:", err);
-    mostrarStatus("Falha ao salvar no Firestore. Verifique as regras de permissão.", true);
+    mostrarStatusAlunoQR("Falha ao salvar no Firestore. Verifique as regras de permissão.", "erro");
+    return false;
   }
 }
+
+async function registrarAlunoViaQR(event) {
+  event.preventDefault();
+  const nome = document.getElementById("nomeAlunoQR")?.value.trim() || "";
+  const turma = document.getElementById("turmaAlunoQR")?.value.trim() || "";
+  const cpfLimpo = limparCPF(document.getElementById("cpfAlunoQR")?.value || "");
+  await processarRegistroAlunoQR({ nome, turma, cpfLimpo });
+}
+
+function iniciarAutoRegistroAlunoQR() {
+  if (!window.__MODO_ALUNO_QR__) return;
+
+  let salvo = null;
+  try {
+    salvo = JSON.parse(localStorage.getItem(CHAVE_ALUNO_SALVO_QR) || "null");
+  } catch {}
+
+  if (!salvo || !salvo.cpfLimpo) return;
+
+  const form = document.getElementById("formCadastroAlunoQR");
+  const btnTrocar = document.getElementById("btnTrocarAlunoQR");
+  const subtitulo = document.getElementById("subtituloAlunoQR");
+  if (form) form.style.display = "none";
+  if (btnTrocar) btnTrocar.style.display = "block";
+  if (subtitulo) subtitulo.textContent = `${salvo.nome} • ${salvo.turma}`;
+
+  processarRegistroAlunoQR(salvo);
+}
+
+window.addEventListener("schoolcontrol:firebase-ready", iniciarAutoRegistroAlunoQR);
 
 // ==========================================
 // MODAL: MUDAR SENHA DE ADMIN (FIREBASE AUTH)
