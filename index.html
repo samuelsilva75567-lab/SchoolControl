@@ -8,6 +8,55 @@
 </head>
 <body>
 
+    <!-- TELA DO ALUNO (ACESSO VIA QR CODE) -->
+    <div id="telaAlunoQR" class="login-overlay" style="display: none;">
+        <div class="login-card">
+            <div class="login-brand">
+                <div class="brand-icon">🎓</div>
+                <h1>School<span>Control</span></h1>
+                <p>Cadastro e Registro do Aluno</p>
+            </div>
+
+            <form id="formCadastroAlunoQR" onsubmit="registrarAlunoViaQR(event)">
+                <label for="nomeAlunoQR">Nome completo</label>
+                <input id="nomeAlunoQR" type="text" required placeholder="Seu nome completo">
+
+                <label for="turmaAlunoQR">Turma / Série</label>
+                <input id="turmaAlunoQR" type="text" required placeholder="Ex.: 3º Ano A">
+
+                <label for="cpfAlunoQR">CPF</label>
+                <input id="cpfAlunoQR" type="text" inputmode="numeric" required placeholder="000.000.000-00" oninput="this.value = formatarCPF(this.value)">
+
+                <label for="tipoMovQR">Movimentação</label>
+                <select id="tipoMovQR">
+                    <option value="Entrada">Entrada</option>
+                    <option value="Saída">Saída</option>
+                </select>
+
+                <div id="statusAlunoQR" class="login-erro" style="display: none;"></div>
+
+                <button type="submit" class="btn-login">Confirmar Registro</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            const params = new URLSearchParams(window.location.search);
+            const ehAluno = params.get("modo") === "aluno" || Boolean(params.get("chave"));
+            if (!ehAluno) return;
+
+            window.__MODO_ALUNO_QR__ = true;
+            document.title = "SchoolControl | Registro do Aluno";
+            const login = document.getElementById("telaLoginAdmin");
+            const painel = document.getElementById("painelAdminPrincipal");
+            const telaAluno = document.getElementById("telaAlunoQR");
+            if (login) login.style.display = "none";
+            if (painel) painel.style.display = "none";
+            if (telaAluno) telaAluno.style.display = "flex";
+        })();
+    </script>
+
     <!-- TELA DE LOGIN DO ADMINISTRADOR -->
     <div id="telaLoginAdmin" class="login-overlay">
         <div class="login-card">
@@ -244,7 +293,7 @@
 
         window.dispatchEvent(new CustomEvent("schoolcontrol:firebase-ready", { detail: { ativo } }));
 
-        if (ativo && typeof verificarSessaoAdmin === "function") {
+        if (ativo && !window.__MODO_ALUNO_QR__ && typeof verificarSessaoAdmin === "function") {
             verificarSessaoAdmin();
         }
     </script>

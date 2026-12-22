@@ -287,7 +287,7 @@
                 .replace(/[?#].*$/, "")
                 .replace(/\/$/, "");
 
-            const urlFinal = `${baseUrl}/?chave=${encodeURIComponent(CHAVE_QR_PADRAO)}`;
+            const urlFinal = `${baseUrl}/?chave=${encodeURIComponent(CHAVE_QR_PADRAO)}&modo=aluno`;
 
             new QRCode(container, {
                 text: urlFinal,

@@ -463,6 +463,12 @@ function verificarSessaoAdmin() {
   const painel = document.getElementById("painelAdminPrincipal");
   if (!telaLogin || !painel) return;
 
+  if (window.__MODO_ALUNO_QR__) {
+    telaLogin.style.display = "none";
+    painel.style.display = "none";
+    return;
+  }
+
   if (!temAuth()) {
     telaLogin.style.display = "flex";
     painel.style.display = "none";
@@ -550,6 +556,115 @@ async function sairDoPainel() {
 
 function abrirPaginaQrCode() {
   window.open(`${obterBaseUrlPainel()}/qrcode.html`, "_blank");
+}
+
+// ==========================================
+// CADASTRO E REGISTRO DO ALUNO VIA QR CODE
+// ==========================================
+
+async function registrarAlunoViaQR(event) {
+  event.preventDefault();
+
+  const statusBox = document.getElementById("statusAlunoQR");
+  const nome = document.getElementById("nomeAlunoQR")?.value.trim() || "";
+  const turma = document.getElementById("turmaAlunoQR")?.value.trim() || "";
+  const cpfLimpo = limparCPF(document.getElementById("cpfAlunoQR")?.value || "");
+  const tipo = document.getElementById("tipoMovQR")?.value || "Entrada";
+
+  const mostrarStatus = (msg, erro = false) => {
+    if (!statusBox) return;
+    statusBox.textContent = msg;
+    statusBox.style.display = "block";
+    statusBox.style.color = erro ? "#fca5a5" : "#6ee7b7";
+  };
+
+  if (!nome || !turma) {
+    mostrarStatus("Preencha nome e turma.", true);
+    return;
+  }
+
+  if (!validarCPF(cpfLimpo)) {
+    mostrarStatus("CPF inválido. Verifique os dígitos.", true);
+    return;
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const chaveRecebida = params.get("chave") || CHAVE_QR_PADRAO;
+  if (chaveRecebida !== CHAVE_QR_PADRAO) {
+    mostrarStatus("QR Code inválido ou expirado.", true);
+    return;
+  }
+
+  const cpfFormatado = formatarCPF(cpfLimpo);
+  const agora = new Date();
+  const dia = dataDeHoje();
+  const agoraIso = agora.toISOString();
+  const idDocMov = `${dia}_${cpfLimpo}_${tipo}_${agora.getTime()}`;
+
+  const alunoExistente = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
+  const novoAluno = {
+    id: alunoExistente?.id || cpfLimpo,
+    nome,
+    turma,
+    cpf: cpfFormatado,
+    cpfLimpo
+  };
+
+  const novaMov = {
+    id: idDocMov,
+    alunoId: novoAluno.id,
+    cpf: cpfFormatado,
+    cpfLimpo,
+    nome,
+    turma,
+    tipo,
+    dataHora: agoraIso,
+    dia
+  };
+
+  try {
+    if (temFirestore()) {
+      const { doc, setDoc } = window.firebaseFirestore;
+      const db = window.firebaseDB;
+
+      await setDoc(doc(db, COL_ALUNOS, cpfLimpo), {
+        id: novoAluno.id,
+        nome: novoAluno.nome,
+        turma: novoAluno.turma,
+        cpf: novoAluno.cpf,
+        cpf_limpo: cpfLimpo,
+        origem: "qrcode",
+        atualizado_em: agoraIso
+      }, { merge: true });
+
+      await setDoc(doc(db, COL_MOVIMENTACOES, idDocMov), {
+        id: idDocMov,
+        aluno_id: novoAluno.id,
+        cpf: cpfFormatado,
+        cpf_limpo: cpfLimpo,
+        nome,
+        turma,
+        tipo,
+        data_hora: agoraIso,
+        dia,
+        chave_qr: chaveRecebida
+      });
+    } else {
+      const idx = alunos.findIndex(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
+      if (idx >= 0) alunos[idx] = novoAluno;
+      else alunos.push(novoAluno);
+      salvarAlunosLocal();
+
+      movimentacoes.unshift(novaMov);
+      salvarMovimentacoesLocal();
+    }
+
+    document.getElementById("formCadastroAlunoQR")?.reset();
+    mostrarStatus(`${tipo} registrada com sucesso para ${nome}!`);
+  } catch (err) {
+    console.error("Erro ao registrar aluno via QR:", err);
+    mostrarStatus("Falha ao salvar no Firestore. Verifique as regras de permissão.", true);
+  }
 }
 
 // ==========================================
