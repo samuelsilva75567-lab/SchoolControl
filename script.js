@@ -1233,7 +1233,7 @@ function mostrarTelaAlunos() {
     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
       <div>
         <h2 style="margin-bottom: 4px;">Gerenciar Alunos</h2>
-        <p style="font-size: 13.5px; color: #94a3b8;">Cadastre, pesquise ou remova alunos sincronizados com o Firestore.</p>
+        <p style="font-size: 13.5px; color: #94a3b8;">Cadastre, pesquise ou remova alunos.</p>
       </div>
       <button type="button" onclick="excluirTodosAlunos()" style="background: rgba(220, 38, 38, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;">
         Excluir todos os alunos
