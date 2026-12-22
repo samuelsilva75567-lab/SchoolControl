@@ -167,10 +167,19 @@
 
     <script type="module">
         // ==========================================
-        // SCHOOLCONTROL - CONFIGURAÇÃO FIREBASE FIRESTORE (SDK MODULAR)
+        // SCHOOLCONTROL - CONFIGURAÇÃO FIREBASE AUTH + FIRESTORE (SDK MODULAR)
         // ==========================================
 
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+        import {
+            getAuth,
+            signInWithEmailAndPassword,
+            signOut,
+            onAuthStateChanged,
+            EmailAuthProvider,
+            reauthenticateWithCredential,
+            updatePassword
+        } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
         import {
             getFirestore,
             collection,
@@ -196,11 +205,13 @@
         };
 
         let db = null;
+        let auth = null;
         let ativo = false;
 
         try {
             const app = initializeApp(firebaseConfig);
             db = getFirestore(app);
+            auth = getAuth(app);
             ativo = true;
         } catch (erro) {
             console.warn("Falha ao inicializar o Firebase (modo local ativo):", erro);
@@ -209,6 +220,7 @@
 
         window.firebaseAtivo = ativo;
         window.firebaseDB = db;
+        window.firebaseAuth = auth;
         window.firebaseFirestore = {
             collection,
             doc,
@@ -221,11 +233,19 @@
             onSnapshot,
             writeBatch
         };
+        window.firebaseAuthSDK = {
+            signInWithEmailAndPassword,
+            signOut,
+            onAuthStateChanged,
+            EmailAuthProvider,
+            reauthenticateWithCredential,
+            updatePassword
+        };
 
         window.dispatchEvent(new CustomEvent("schoolcontrol:firebase-ready", { detail: { ativo } }));
 
-        if (ativo && typeof iniciarEscutaFirestore === "function") {
-            iniciarEscutaFirestore();
+        if (ativo && typeof verificarSessaoAdmin === "function") {
+            verificarSessaoAdmin();
         }
     </script>
 </body>

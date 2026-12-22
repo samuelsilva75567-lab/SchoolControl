@@ -1,14 +1,13 @@
 // ==========================================
-// SCHOOLCONTROL - PAINEL ADMINISTRATIVO (FIRESTORE + FALLBACK LOCAL)
+// SCHOOLCONTROL - PAINEL ADMINISTRATIVO (FIREBASE AUTH + FIRESTORE)
 // ==========================================
 
-const EMAIL_PADRAO = "samuel.silva75567@aluno.seduc.pa.gov.br";
-const SENHA_PADRAO = "ScH@94mK#2026pL";
 const CHAVE_QR_PADRAO = "SCHOOLCONTROL-A30DC0FB-F9E9-467A-886D-542D9B820F67";
 
 const COL_ALUNOS = "sc_alunos";
 const COL_MOVIMENTACOES = "sc_movimentacoes";
 const COL_CONFIG = "sc_config";
+const COL_ADMINS = "admins";
 
 let telaAtualAdmin = "inicio";
 let dashboardOverlayAberto = false;
@@ -38,12 +37,8 @@ function temFirestore() {
   return Boolean(window.firebaseAtivo && window.firebaseDB && window.firebaseFirestore);
 }
 
-function obterCredenciaisAdmin() {
-  const salvo = JSON.parse(localStorage.getItem("schoolcontrol_admin_credenciais") || "null");
-  if (salvo && salvo.email && salvo.senha) {
-    return salvo;
-  }
-  return { email: EMAIL_PADRAO, senha: SENHA_PADRAO };
+function temAuth() {
+  return Boolean(window.firebaseAuth && window.firebaseAuthSDK);
 }
 
 function obterBaseUrlPainel() {
@@ -148,26 +143,27 @@ function normalizarMovDoc(raw, docId = "") {
 // SINCRONIZAÇÃO COM FIRESTORE
 // ==========================================
 
-async function sincronizarCredenciaisFirestore() {
-  if (!temFirestore()) return;
-  const db = window.firebaseDB;
-  const { doc, getDoc, setDoc } = window.firebaseFirestore;
-
+async function usuarioEhAdmin(user) {
+  if (!user || !temFirestore()) return false;
+  const { doc, getDoc } = window.firebaseFirestore;
   try {
-    const ref = doc(db, COL_CONFIG, "admin");
-    const snap = await getDoc(ref);
-    if (snap.exists() && snap.data()?.email && snap.data()?.senha) {
-      localStorage.setItem("schoolcontrol_admin_credenciais", JSON.stringify({
-        email: snap.data().email,
-        senha: snap.data().senha
-      }));
-    } else {
-      const atual = obterCredenciaisAdmin();
-      await setDoc(ref, atual, { merge: true });
-    }
-  } catch (erro) {
-    console.warn("Aviso ao sincronizar credenciais no Firestore:", erro);
+    const snap = await getDoc(doc(window.firebaseDB, COL_ADMINS, user.uid));
+    return snap.exists() && snap.data()?.ativo !== false;
+  } catch {
+    return false;
   }
+}
+
+function pararEscutaFirestore() {
+  if (unsubAlunos) {
+    unsubAlunos();
+    unsubAlunos = null;
+  }
+  if (unsubMovimentacoes) {
+    unsubMovimentacoes();
+    unsubMovimentacoes = null;
+  }
+  firestoreConectado = false;
 }
 
 function atualizarTelaAtiva() {
@@ -191,10 +187,7 @@ function iniciarEscutaFirestore() {
   const db = window.firebaseDB;
   const { collection, onSnapshot, query, getDocs } = window.firebaseFirestore;
 
-  if (unsubAlunos) unsubAlunos();
-  if (unsubMovimentacoes) unsubMovimentacoes();
-
-  sincronizarCredenciaisFirestore();
+  pararEscutaFirestore();
 
   unsubAlunos = onSnapshot(
     query(collection(db, COL_ALUNOS)),
@@ -443,8 +436,8 @@ function notificarSchoolControl(mensagem, tipo = "sucesso") {
 function atualizarIndicadorNuvem() {
   const badge = document.getElementById("badgeStatusNuvem");
   if (!badge) return;
-  badge.textContent = "● Firebase";
-  badge.style.color = "#6ee7b7";
+  badge.textContent = firestoreConectado ? "● Firebase" : "● Local";
+  badge.style.color = firestoreConectado ? "#6ee7b7" : "#fbbf24";
 }
 
 function atualizarTopbarInfo() {
@@ -463,14 +456,48 @@ function atualizarTopbarInfo() {
   }
 }
 
+let authListenerRegistrado = false;
+
 function verificarSessaoAdmin() {
-  const logado = sessionStorage.getItem("schoolcontrol_admin_logado") === "true";
   const telaLogin = document.getElementById("telaLoginAdmin");
   const painel = document.getElementById("painelAdminPrincipal");
-
   if (!telaLogin || !painel) return;
 
-  if (logado) {
+  if (!temAuth()) {
+    telaLogin.style.display = "flex";
+    painel.style.display = "none";
+    return;
+  }
+
+  if (authListenerRegistrado) return;
+  authListenerRegistrado = true;
+
+  const { onAuthStateChanged, signOut } = window.firebaseAuthSDK;
+  onAuthStateChanged(window.firebaseAuth, async user => {
+    if (!user) {
+      pararEscutaFirestore();
+      telaLogin.style.display = "flex";
+      painel.style.display = "none";
+      return;
+    }
+
+    const autorizado = await usuarioEhAdmin(user);
+    if (!autorizado) {
+      pararEscutaFirestore();
+      await signOut(window.firebaseAuth);
+      const erroBox = document.getElementById("erroLoginAdmin");
+      if (erroBox) {
+        erroBox.textContent = "Sua conta não possui permissão de administrador.";
+        erroBox.style.display = "block";
+      }
+      telaLogin.style.display = "flex";
+      painel.style.display = "none";
+      return;
+    }
+
+    const erroBox = document.getElementById("erroLoginAdmin");
+    if (erroBox) erroBox.style.display = "none";
+
     telaLogin.style.display = "none";
     painel.style.display = "grid";
     garantirOverlayDashboard();
@@ -480,35 +507,45 @@ function verificarSessaoAdmin() {
     atualizarTopbarInfo();
     atualizarResumo();
     abrirTela("inicio");
-  } else {
-    telaLogin.style.display = "flex";
-    painel.style.display = "none";
-  }
+  });
 }
 
-document.getElementById("formLoginAdmin")?.addEventListener("submit", function (event) {
+document.getElementById("formLoginAdmin")?.addEventListener("submit", async function (event) {
   event.preventDefault();
 
-  const emailDigitado = document.getElementById("emailAdmin").value.trim().toLowerCase();
+  const emailDigitado = document.getElementById("emailAdmin").value.trim();
   const senhaDigitada = document.getElementById("senhaAdmin").value;
   const erroBox = document.getElementById("erroLoginAdmin");
-  const credenciais = obterCredenciaisAdmin();
 
-  if (emailDigitado === credenciais.email.toLowerCase() && senhaDigitada === credenciais.senha) {
-    erroBox.style.display = "none";
-    sessionStorage.setItem("schoolcontrol_admin_logado", "true");
-    verificarSessaoAdmin();
-  } else {
-    erroBox.style.display = "block";
+  if (!temAuth()) {
+    if (erroBox) {
+      erroBox.textContent = "Firebase Auth não carregado.";
+      erroBox.style.display = "block";
+    }
+    return;
+  }
+
+  try {
+    const { signInWithEmailAndPassword } = window.firebaseAuthSDK;
+    await signInWithEmailAndPassword(window.firebaseAuth, emailDigitado, senhaDigitada);
+    if (erroBox) erroBox.style.display = "none";
+  } catch {
+    if (erroBox) {
+      erroBox.textContent = "E-mail ou senha inválidos.";
+      erroBox.style.display = "block";
+    }
   }
 });
 
-function sairDoPainel() {
+async function sairDoPainel() {
   fecharSubModalDashboard();
   fecharOverlayDashboard();
-  sessionStorage.removeItem("schoolcontrol_admin_logado");
-  document.getElementById("senhaAdmin").value = "";
-  verificarSessaoAdmin();
+  pararEscutaFirestore();
+  if (temAuth()) {
+    await window.firebaseAuthSDK.signOut(window.firebaseAuth);
+  }
+  const campoSenha = document.getElementById("senhaAdmin");
+  if (campoSenha) campoSenha.value = "";
 }
 
 function abrirPaginaQrCode() {
@@ -516,7 +553,7 @@ function abrirPaginaQrCode() {
 }
 
 // ==========================================
-// MODAL: MUDAR SENHA DE ADMIN
+// MODAL: MUDAR SENHA DE ADMIN (FIREBASE AUTH)
 // ==========================================
 
 function abrirModalMudarSenha() {
@@ -530,7 +567,7 @@ function abrirModalMudarSenha() {
 
   erroModal.style.display = "none";
   erroModal.textContent = "";
-  subtitulo.textContent = "Confirme sua senha antiga para liberar a alteração.";
+  subtitulo.textContent = "Confirme sua senha atual para liberar a alteração.";
 
   document.getElementById("senhaAntigaInput").value = "";
   document.getElementById("novaSenhaModal").value = "";
@@ -547,38 +584,57 @@ function fecharModalMudarSenha() {
   if (modal) modal.style.display = "none";
 }
 
-document.getElementById("formVerificarSenhaAntiga")?.addEventListener("submit", function (event) {
+document.getElementById("formVerificarSenhaAntiga")?.addEventListener("submit", async function (event) {
   event.preventDefault();
 
   const senhaDigitada = document.getElementById("senhaAntigaInput").value;
   const erroModal = document.getElementById("erroModalSenha");
-  const credenciais = obterCredenciaisAdmin();
+  const user = window.firebaseAuth?.currentUser;
 
-  if (senhaDigitada !== credenciais.senha) {
-    erroModal.textContent = "Senha antiga incorreta. Tente novamente.";
+  if (!user || !user.email || !temAuth()) {
+    erroModal.textContent = "Sessão expirada. Faça login novamente.";
     erroModal.style.display = "block";
     return;
   }
 
-  erroModal.style.display = "none";
-  document.getElementById("subtituloModalSenha").textContent = "Senha verificada! Preencha os novos dados abaixo.";
-  document.getElementById("novoEmailModal").value = credenciais.email;
+  try {
+    const { EmailAuthProvider, reauthenticateWithCredential } = window.firebaseAuthSDK;
+    const cred = EmailAuthProvider.credential(user.email, senhaDigitada);
+    await reauthenticateWithCredential(user, cred);
 
-  document.getElementById("formVerificarSenhaAntiga").style.display = "none";
-  document.getElementById("formDefinirNovaSenha").style.display = "block";
-  document.getElementById("novaSenhaModal").focus();
+    erroModal.style.display = "none";
+    document.getElementById("subtituloModalSenha").textContent = "Senha verificada! Preencha a nova senha abaixo.";
+    const campoEmail = document.getElementById("novoEmailModal");
+    if (campoEmail) {
+      campoEmail.value = user.email;
+      campoEmail.readOnly = true;
+    }
+
+    document.getElementById("formVerificarSenhaAntiga").style.display = "none";
+    document.getElementById("formDefinirNovaSenha").style.display = "block";
+    document.getElementById("novaSenhaModal").focus();
+  } catch {
+    erroModal.textContent = "Senha antiga incorreta. Tente novamente.";
+    erroModal.style.display = "block";
+  }
 });
 
 document.getElementById("formDefinirNovaSenha")?.addEventListener("submit", async function (event) {
   event.preventDefault();
 
-  const novoEmail = document.getElementById("novoEmailModal").value.trim();
   const novaSenha = document.getElementById("novaSenhaModal").value;
   const confirmarSenha = document.getElementById("confirmarNovaSenhaModal").value;
   const erroModal = document.getElementById("erroModalSenha");
+  const user = window.firebaseAuth?.currentUser;
 
-  if (!novoEmail || !novaSenha) {
-    erroModal.textContent = "Preencha o e-mail e a nova senha.";
+  if (!user || !temAuth()) {
+    erroModal.textContent = "Sessão expirada. Faça login novamente.";
+    erroModal.style.display = "block";
+    return;
+  }
+
+  if (!novaSenha || novaSenha.length < 6) {
+    erroModal.textContent = "A nova senha deve ter pelo menos 6 caracteres.";
     erroModal.style.display = "block";
     return;
   }
@@ -589,20 +645,15 @@ document.getElementById("formDefinirNovaSenha")?.addEventListener("submit", asyn
     return;
   }
 
-  const novasCredenciais = { email: novoEmail, senha: novaSenha };
-  localStorage.setItem("schoolcontrol_admin_credenciais", JSON.stringify(novasCredenciais));
-
-  if (temFirestore()) {
-    try {
-      const { doc, setDoc } = window.firebaseFirestore;
-      await setDoc(doc(window.firebaseDB, COL_CONFIG, "admin"), novasCredenciais, { merge: true });
-    } catch (erro) {
-      console.warn("Erro ao salvar nova senha no Firestore:", erro);
-    }
+  try {
+    const { updatePassword } = window.firebaseAuthSDK;
+    await updatePassword(user, novaSenha);
+    fecharModalMudarSenha();
+    notificarSchoolControl("Senha de administrador alterada com sucesso!");
+  } catch {
+    erroModal.textContent = "Não foi possível atualizar a senha. Entre novamente e tente de novo.";
+    erroModal.style.display = "block";
   }
-
-  fecharModalMudarSenha();
-  notificarSchoolControl("Senha de administrador alterada com sucesso!");
 });
 
 // ==========================================
@@ -939,7 +990,7 @@ function mostrarTelaDashboard() {
   area.innerHTML = `
     <div class="dash-header">
       <h1>Visão Geral da Escola</h1>
-      <p>Acompanhe em tempo real a frequência e movimentações dos alunos.</p>
+      <p>Acompanha em tempo real a frequência e movimentações dos alunos.</p>
     </div>
 
     <div class="dash-actions">
