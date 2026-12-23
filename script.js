@@ -617,7 +617,9 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
     return false;
   }
 
-  if (ehAutoRegistro && temFirestore()) {
+  let alunoDoc = null;
+
+  if (temFirestore()) {
     try {
       const { doc, getDoc } = window.firebaseFirestore;
       const snapAluno = await getDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
@@ -635,20 +637,36 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
         if (subtitulo) subtitulo.textContent = "Cadastro e Registro do Aluno";
 
         mostrarStatusAlunoQR(
-          "Acesso bloqueado: o teu cadastro foi excluído do sistema pelo administrador. Faz um novo cadastro ou fala com a secretaria.",
+          ehAutoRegistro
+            ? "Acesso bloqueado: seu cadastro foi excluído do sistema pelo administrador."
+            : "Cadastro não encontrado no sistema. Peça para o administrador cadastrar seu CPF primeiro.",
           "erro"
         );
         return false;
       }
+
+      alunoDoc = normalizarAlunoDoc(snapAluno.data(), snapAluno.id);
     } catch (err) {
       console.error("Erro ao verificar cadastro do aluno:", err);
       mostrarStatusAlunoQR(
-        "Ocorreu um erro ao verificar o teu cadastro no sistema. Tenta novamente ou fala com a secretaria.",
+        "Ocorreu um erro ao verificar seu cadastro no sistema. Tente novamente.",
+        "erro"
+      );
+      return false;
+    }
+  } else {
+    alunoDoc = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo) || null;
+    if (!alunoDoc) {
+      mostrarStatusAlunoQR(
+        "Cadastro não encontrado no sistema. Peça para o administrador cadastrar seu CPF primeiro.",
         "erro"
       );
       return false;
     }
   }
+
+  const nomeOficial = alunoDoc.nome || nome;
+  const turmaOficial = alunoDoc.turma || turma;
 
   const agora = new Date();
   const dia = dataDeHoje();
@@ -686,7 +704,7 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
       const min = Math.floor(restanteSeg / 60);
       const seg = String(restanteSeg % 60).padStart(2, "0");
       mostrarStatusAlunoQR(
-        `${ultimoTipo} já registada para ${nome}! Aguarda ${min}:${seg} para registar novamente.`,
+        `${ultimoTipo} já registrada para ${nomeOficial}! Aguarde ${min}:${seg} para registrar novamente.`,
         "aviso"
       );
       return false;
@@ -698,22 +716,13 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
   const agoraIso = agora.toISOString();
   const idDocMov = `${dia}_${cpfLimpo}_${tipo}_${agoraMs}`;
 
-  const alunoExistente = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
-  const novoAluno = {
-    id: alunoExistente?.id || cpfLimpo,
-    nome,
-    turma,
-    cpf: cpfFormatado,
-    cpfLimpo
-  };
-
   const novaMov = {
     id: idDocMov,
-    alunoId: novoAluno.id,
+    alunoId: alunoDoc.id || cpfLimpo,
     cpf: cpfFormatado,
     cpfLimpo,
-    nome,
-    turma,
+    nome: nomeOficial,
+    turma: turmaOficial,
     tipo,
     dataHora: agoraIso,
     dia
@@ -724,39 +733,28 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
       const { doc, setDoc } = window.firebaseFirestore;
       const db = window.firebaseDB;
 
-      await setDoc(doc(db, COL_ALUNOS, cpfLimpo), {
-        id: novoAluno.id,
-        nome: novoAluno.nome,
-        turma: novoAluno.turma,
-        cpf: novoAluno.cpf,
-        cpf_limpo: cpfLimpo,
-        origem: "qrcode",
-        atualizado_em: agoraIso
-      }, { merge: true });
-
       await setDoc(doc(db, COL_MOVIMENTACOES, idDocMov), {
         id: idDocMov,
-        aluno_id: novoAluno.id,
+        aluno_id: novaMov.alunoId,
         cpf: cpfFormatado,
         cpf_limpo: cpfLimpo,
-        nome,
-        turma,
+        nome: nomeOficial,
+        turma: turmaOficial,
         tipo,
         data_hora: agoraIso,
         dia,
         chave_qr: chaveRecebida
       });
     } else {
-      const idx = alunos.findIndex(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
-      if (idx >= 0) alunos[idx] = novoAluno;
-      else alunos.push(novoAluno);
-      salvarAlunosLocal();
-
       movimentacoes.unshift(novaMov);
       salvarMovimentacoesLocal();
     }
 
-    localStorage.setItem(CHAVE_ALUNO_SALVO_QR, JSON.stringify({ nome, turma, cpfLimpo }));
+    localStorage.setItem(CHAVE_ALUNO_SALVO_QR, JSON.stringify({
+      nome: nomeOficial,
+      turma: turmaOficial,
+      cpfLimpo
+    }));
     localStorage.setItem(chaveCache, JSON.stringify({ tipo, timestamp: agoraMs }));
 
     const form = document.getElementById("formCadastroAlunoQR");
@@ -764,17 +762,17 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
     const subtitulo = document.getElementById("subtituloAlunoQR");
     if (form) form.style.display = "none";
     if (btnTrocar) btnTrocar.style.display = "block";
-    if (subtitulo) subtitulo.textContent = `${nome} • ${turma}`;
+    if (subtitulo) subtitulo.textContent = `${nomeOficial} • ${turmaOficial}`;
 
     if (tipo === "Entrada") {
-      mostrarStatusAlunoQR(`✓ Entrada liberada para ${nome}!`, "sucesso");
+      mostrarStatusAlunoQR(`✓ Entrada liberada para ${nomeOficial}!`, "sucesso");
     } else {
-      mostrarStatusAlunoQR(`✓ Saída registada para ${nome}!`, "sucesso");
+      mostrarStatusAlunoQR(`✓ Saída registrada para ${nomeOficial}!`, "sucesso");
     }
     return true;
   } catch (err) {
     console.error("Erro ao registrar aluno via QR:", err);
-    mostrarStatusAlunoQR("Falha ao guardar no Firestore. Verifica as regras de permissão.", "erro");
+    mostrarStatusAlunoQR("Falha ao salvar no Firestore. Verifique as regras de permissão.", "erro");
     return false;
   }
 }
