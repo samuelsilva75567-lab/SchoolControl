@@ -599,7 +599,7 @@ function trocarAlunoSalvoQR() {
   if (statusBox) statusBox.style.display = "none";
 }
 
-async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }) {
+async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistro = false) {
   if (!nome || !turma) {
     mostrarStatusAlunoQR("Preencha nome e turma.", "erro");
     return false;
@@ -615,6 +615,39 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }) {
   if (chaveRecebida !== CHAVE_QR_PADRAO) {
     mostrarStatusAlunoQR("QR Code inválido ou expirado.", "erro");
     return false;
+  }
+
+  if (ehAutoRegistro && temFirestore()) {
+    try {
+      const { doc, getDoc } = window.firebaseFirestore;
+      const snapAluno = await getDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
+
+      if (!snapAluno.exists()) {
+        localStorage.removeItem(CHAVE_ALUNO_SALVO_QR);
+        const form = document.getElementById("formCadastroAlunoQR");
+        const btnTrocar = document.getElementById("btnTrocarAlunoQR");
+        const subtitulo = document.getElementById("subtituloAlunoQR");
+        if (form) {
+          form.reset();
+          form.style.display = "block";
+        }
+        if (btnTrocar) btnTrocar.style.display = "none";
+        if (subtitulo) subtitulo.textContent = "Cadastro e Registro do Aluno";
+
+        mostrarStatusAlunoQR(
+          "Acesso bloqueado: o teu cadastro foi excluído do sistema pelo administrador. Faz um novo cadastro ou fala com a secretaria.",
+          "erro"
+        );
+        return false;
+      }
+    } catch (err) {
+      console.error("Erro ao verificar cadastro do aluno:", err);
+      mostrarStatusAlunoQR(
+        "Ocorreu um erro ao verificar o teu cadastro no sistema. Tenta novamente ou fala com a secretaria.",
+        "erro"
+      );
+      return false;
+    }
   }
 
   const agora = new Date();
@@ -646,7 +679,6 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }) {
     }
   }
 
-  // Trava de 2 minutos
   if (ultimaHoraMs > 0) {
     const decorrido = agoraMs - ultimaHoraMs;
     if (decorrido < TEMPO_BLOQUEIO_MS) {
@@ -654,14 +686,13 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }) {
       const min = Math.floor(restanteSeg / 60);
       const seg = String(restanteSeg % 60).padStart(2, "0");
       mostrarStatusAlunoQR(
-        `${ultimoTipo} já registrada para ${nome}! Aguarde ${min}:${seg} para registrar novamente.`,
+        `${ultimoTipo} já registada para ${nome}! Aguarda ${min}:${seg} para registar novamente.`,
         "aviso"
       );
       return false;
     }
   }
 
-  // Alterna automaticamente entre Entrada e Saída
   const tipo = ultimoTipo === "Entrada" ? "Saída" : "Entrada";
   const cpfFormatado = formatarCPF(cpfLimpo);
   const agoraIso = agora.toISOString();
@@ -738,12 +769,12 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }) {
     if (tipo === "Entrada") {
       mostrarStatusAlunoQR(`✓ Entrada liberada para ${nome}!`, "sucesso");
     } else {
-      mostrarStatusAlunoQR(`✓ Saída registrada para ${nome}!`, "sucesso");
+      mostrarStatusAlunoQR(`✓ Saída registada para ${nome}!`, "sucesso");
     }
     return true;
   } catch (err) {
     console.error("Erro ao registrar aluno via QR:", err);
-    mostrarStatusAlunoQR("Falha ao salvar no Firestore. Verifique as regras de permissão.", "erro");
+    mostrarStatusAlunoQR("Falha ao guardar no Firestore. Verifica as regras de permissão.", "erro");
     return false;
   }
 }
@@ -753,7 +784,7 @@ async function registrarAlunoViaQR(event) {
   const nome = document.getElementById("nomeAlunoQR")?.value.trim() || "";
   const turma = document.getElementById("turmaAlunoQR")?.value.trim() || "";
   const cpfLimpo = limparCPF(document.getElementById("cpfAlunoQR")?.value || "");
-  await processarRegistroAlunoQR({ nome, turma, cpfLimpo });
+  await processarRegistroAlunoQR({ nome, turma, cpfLimpo }, false);
 }
 
 function iniciarAutoRegistroAlunoQR() {
@@ -773,7 +804,7 @@ function iniciarAutoRegistroAlunoQR() {
   if (btnTrocar) btnTrocar.style.display = "block";
   if (subtitulo) subtitulo.textContent = `${salvo.nome} • ${salvo.turma}`;
 
-  processarRegistroAlunoQR(salvo);
+  processarRegistroAlunoQR(salvo, true);
 }
 
 window.addEventListener("schoolcontrol:firebase-ready", iniciarAutoRegistroAlunoQR);
