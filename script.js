@@ -712,10 +712,6 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
       ultimaHoraMs = tsLista;
       ultimoTipo = movsHojeCpf[0].tipo;
     }
-  } else {
-    localStorage.removeItem(chaveCache);
-    ultimoTipo = null;
-    ultimaHoraMs = 0;
   }
 
   if (ultimaHoraMs > 0) {
