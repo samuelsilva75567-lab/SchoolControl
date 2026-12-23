@@ -653,12 +653,19 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
     return false;
   }
 
+  const agora = new Date();
+  const dia = dataDeHoje();
+  const agoraMs = agora.getTime();
+  const TEMPO_BLOQUEIO_MS = 2 * 60 * 1000; // 2 minutos
+  const chaveCache = `sc_ultimo_reg_${dia}_${cpfLimpo}`;
+
   if (temFirestore()) {
     try {
       const { doc, getDoc } = window.firebaseFirestore;
       const snapBloqueio = await getDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo));
       if (snapBloqueio.exists()) {
         localStorage.removeItem(CHAVE_ALUNO_SALVO_QR);
+        localStorage.removeItem(chaveCache);
         const form = document.getElementById("formCadastroAlunoQR");
         const btnTrocar = document.getElementById("btnTrocarAlunoQR");
         const subtitulo = document.getElementById("subtituloAlunoQR");
@@ -684,12 +691,6 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
     }
   }
 
-  const agora = new Date();
-  const dia = dataDeHoje();
-  const agoraMs = agora.getTime();
-  const TEMPO_BLOQUEIO_MS = 2 * 60 * 1000; // 2 minutos
-
-  const chaveCache = `sc_ultimo_reg_${dia}_${cpfLimpo}`;
   let ultimoTipo = null;
   let ultimaHoraMs = 0;
 
@@ -711,6 +712,10 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
       ultimaHoraMs = tsLista;
       ultimoTipo = movsHojeCpf[0].tipo;
     }
+  } else {
+    localStorage.removeItem(chaveCache);
+    ultimoTipo = null;
+    ultimaHoraMs = 0;
   }
 
   if (ultimaHoraMs > 0) {
@@ -1841,18 +1846,39 @@ async function liberarAlunoBloqueado(cpfLimpoParam) {
   });
   if (!confirmado) return;
 
+  const hoje = dataDeHoje();
+
   if (temFirestore()) {
     try {
-      const { doc, deleteDoc } = window.firebaseFirestore;
-      await deleteDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo));
-    } catch {
+      const { doc, deleteDoc, collection, query, where, getDocs } = window.firebaseFirestore;
+      const db = window.firebaseDB;
+
+      await deleteDoc(doc(db, COL_BLOQUEADOS_QR, cpfLimpo));
+
+      const qMovs = query(
+        collection(db, COL_MOVIMENTACOES),
+        where("cpf_limpo", "==", cpfLimpo),
+        where("dia", "==", hoje)
+      );
+      const snapMovs = await getDocs(qMovs);
+      for (const d of snapMovs.docs) {
+        await deleteDoc(doc(db, COL_MOVIMENTACOES, d.id));
+      }
+    } catch (err) {
+      console.error("Erro ao liberar aluno:", err);
       return notificarSchoolControl("Falha ao liberar aluno no Firestore.", "erro");
     }
   }
 
+  localStorage.removeItem(`sc_ultimo_reg_${hoje}_${cpfLimpo}`);
+  movimentacoes = movimentacoes.filter(
+    m => !(m.dia === hoje && limparCPF(m.cpfLimpo || m.cpf) === cpfLimpo)
+  );
+  salvarMovimentacoesLocal();
   alunosBloqueados = alunosBloqueados.filter(a => a.cpfLimpo !== cpfLimpo);
+  atualizarResumo();
   if (telaAtualAdmin === "excluidos") mostrarTelaExcluidos();
-  notificarSchoolControl("Aluno liberado para registro via QR Code!");
+  notificarSchoolControl("Aluno liberado! O próximo QR será Entrada.");
 }
 
 function mostrarTelaMovimentacao() {
