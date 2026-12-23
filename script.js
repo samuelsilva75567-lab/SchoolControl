@@ -6,6 +6,7 @@ const CHAVE_QR_PADRAO = "SCHOOLCONTROL-A30DC0FB-F9E9-467A-886D-542D9B820F67";
 const CHAVE_ALUNO_SALVO_QR = "schoolcontrol_aluno_salvo";
 
 const COL_ALUNOS = "sc_alunos";
+const COL_BLOQUEADOS_QR = "sc_alunos_bloqueados";
 const COL_MOVIMENTACOES = "sc_movimentacoes";
 const COL_CONFIG = "sc_config";
 const COL_ADMINS = "admins";
@@ -617,14 +618,11 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
     return false;
   }
 
-  let alunoDoc = null;
-
   if (temFirestore()) {
     try {
       const { doc, getDoc } = window.firebaseFirestore;
-      const snapAluno = await getDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
-
-      if (!snapAluno.exists()) {
+      const snapBloqueio = await getDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo));
+      if (snapBloqueio.exists()) {
         localStorage.removeItem(CHAVE_ALUNO_SALVO_QR);
         const form = document.getElementById("formCadastroAlunoQR");
         const btnTrocar = document.getElementById("btnTrocarAlunoQR");
@@ -638,35 +636,18 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
 
         mostrarStatusAlunoQR(
           ehAutoRegistro
-            ? "Acesso bloqueado: seu cadastro foi excluído do sistema pelo administrador."
-            : "Cadastro não encontrado no sistema. Peça para o administrador cadastrar seu CPF primeiro.",
+            ? "Acesso bloqueado: o seu cadastro foi removido do sistema pelo administrador."
+            : "Acesso bloqueado: este CPF foi removido do sistema pelo administrador. Fale com a secretaria.",
           "erro"
         );
         return false;
       }
-
-      alunoDoc = normalizarAlunoDoc(snapAluno.data(), snapAluno.id);
     } catch (err) {
-      console.error("Erro ao verificar cadastro do aluno:", err);
-      mostrarStatusAlunoQR(
-        "Ocorreu um erro ao verificar seu cadastro no sistema. Tente novamente.",
-        "erro"
-      );
-      return false;
-    }
-  } else {
-    alunoDoc = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo) || null;
-    if (!alunoDoc) {
-      mostrarStatusAlunoQR(
-        "Cadastro não encontrado no sistema. Peça para o administrador cadastrar seu CPF primeiro.",
-        "erro"
-      );
+      console.error("Erro ao verificar bloqueio do aluno:", err);
+      mostrarStatusAlunoQR("Ocorreu um erro ao verificar o seu cadastro no sistema.", "erro");
       return false;
     }
   }
-
-  const nomeOficial = alunoDoc.nome || nome;
-  const turmaOficial = alunoDoc.turma || turma;
 
   const agora = new Date();
   const dia = dataDeHoje();
@@ -704,7 +685,7 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
       const min = Math.floor(restanteSeg / 60);
       const seg = String(restanteSeg % 60).padStart(2, "0");
       mostrarStatusAlunoQR(
-        `${ultimoTipo} já registrada para ${nomeOficial}! Aguarde ${min}:${seg} para registrar novamente.`,
+        `${ultimoTipo} já registada para ${nome}! Aguarde ${min}:${seg} para registar novamente.`,
         "aviso"
       );
       return false;
@@ -716,13 +697,22 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
   const agoraIso = agora.toISOString();
   const idDocMov = `${dia}_${cpfLimpo}_${tipo}_${agoraMs}`;
 
+  const alunoExistente = alunos.find(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
+  const novoAluno = {
+    id: alunoExistente?.id || cpfLimpo,
+    nome,
+    turma,
+    cpf: cpfFormatado,
+    cpfLimpo
+  };
+
   const novaMov = {
     id: idDocMov,
-    alunoId: alunoDoc.id || cpfLimpo,
+    alunoId: novoAluno.id,
     cpf: cpfFormatado,
     cpfLimpo,
-    nome: nomeOficial,
-    turma: turmaOficial,
+    nome,
+    turma,
     tipo,
     dataHora: agoraIso,
     dia
@@ -733,28 +723,39 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
       const { doc, setDoc } = window.firebaseFirestore;
       const db = window.firebaseDB;
 
+      await setDoc(doc(db, COL_ALUNOS, cpfLimpo), {
+        id: novoAluno.id,
+        nome: novoAluno.nome,
+        turma: novoAluno.turma,
+        cpf: novoAluno.cpf,
+        cpf_limpo: cpfLimpo,
+        origem: "qrcode",
+        atualizado_em: agoraIso
+      }, { merge: true });
+
       await setDoc(doc(db, COL_MOVIMENTACOES, idDocMov), {
         id: idDocMov,
-        aluno_id: novaMov.alunoId,
+        aluno_id: novoAluno.id,
         cpf: cpfFormatado,
         cpf_limpo: cpfLimpo,
-        nome: nomeOficial,
-        turma: turmaOficial,
+        nome,
+        turma,
         tipo,
         data_hora: agoraIso,
         dia,
         chave_qr: chaveRecebida
       });
     } else {
+      const idx = alunos.findIndex(a => limparCPF(a.cpfLimpo || a.cpf) === cpfLimpo);
+      if (idx >= 0) alunos[idx] = novoAluno;
+      else alunos.push(novoAluno);
+      salvarAlunosLocal();
+
       movimentacoes.unshift(novaMov);
       salvarMovimentacoesLocal();
     }
 
-    localStorage.setItem(CHAVE_ALUNO_SALVO_QR, JSON.stringify({
-      nome: nomeOficial,
-      turma: turmaOficial,
-      cpfLimpo
-    }));
+    localStorage.setItem(CHAVE_ALUNO_SALVO_QR, JSON.stringify({ nome, turma, cpfLimpo }));
     localStorage.setItem(chaveCache, JSON.stringify({ tipo, timestamp: agoraMs }));
 
     const form = document.getElementById("formCadastroAlunoQR");
@@ -762,17 +763,16 @@ async function processarRegistroAlunoQR({ nome, turma, cpfLimpo }, ehAutoRegistr
     const subtitulo = document.getElementById("subtituloAlunoQR");
     if (form) form.style.display = "none";
     if (btnTrocar) btnTrocar.style.display = "block";
-    if (subtitulo) subtitulo.textContent = `${nomeOficial} • ${turmaOficial}`;
+    if (subtitulo) subtitulo.textContent = `${nome} • ${turma}`;
 
-    if (tipo === "Entrada") {
-      mostrarStatusAlunoQR(`✓ Entrada liberada para ${nomeOficial}!`, "sucesso");
-    } else {
-      mostrarStatusAlunoQR(`✓ Saída registrada para ${nomeOficial}!`, "sucesso");
-    }
+    mostrarStatusAlunoQR(
+      tipo === "Entrada" ? `✓ Entrada liberada para ${nome}!` : `✓ Saída registada para ${nome}!`,
+      "sucesso"
+    );
     return true;
   } catch (err) {
     console.error("Erro ao registrar aluno via QR:", err);
-    mostrarStatusAlunoQR("Falha ao salvar no Firestore. Verifique as regras de permissão.", "erro");
+    mostrarStatusAlunoQR("Ocorreu um erro ao registar no sistema. Tente novamente.", "erro");
     return false;
   }
 }
@@ -1415,7 +1415,8 @@ function abrirSubModalCadastroDashboard() {
 
     if (temFirestore()) {
       try {
-        const { doc, setDoc } = window.firebaseFirestore;
+        const { doc, setDoc, deleteDoc } = window.firebaseFirestore;
+        await deleteDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo)).catch(() => {});
         await setDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo), {
           id: novoAluno.id, nome: novoAluno.nome, turma: novoAluno.turma, cpf: novoAluno.cpf, cpf_limpo: cpfLimpo
         }, { merge: true });
@@ -1634,7 +1635,8 @@ async function cadastrarAluno(event) {
 
   if (temFirestore()) {
     try {
-      const { doc, setDoc } = window.firebaseFirestore;
+      const { doc, setDoc, deleteDoc } = window.firebaseFirestore;
+      await deleteDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo)).catch(() => {});
       await setDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo), {
         id: novoAluno.id, nome: novoAluno.nome, turma: novoAluno.turma, cpf: novoAluno.cpf, cpf_limpo: cpfLimpo
       }, { merge: true });
@@ -1665,7 +1667,11 @@ async function excluirAluno(cpfLimpoParam) {
 
   if (temFirestore()) {
     try {
-      const { doc, deleteDoc } = window.firebaseFirestore;
+      const { doc, setDoc, deleteDoc } = window.firebaseFirestore;
+      await setDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo), {
+        cpf_limpo: cpfLimpo,
+        bloqueado_em: new Date().toISOString()
+      });
       await deleteDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
     } catch {
       return notificarSchoolControl("Falha ao excluir no Firestore.", "erro");
@@ -1691,10 +1697,16 @@ async function excluirTodosAlunos() {
 
   if (temFirestore()) {
     try {
-      const { doc, deleteDoc } = window.firebaseFirestore;
+      const { doc, setDoc, deleteDoc } = window.firebaseFirestore;
       for (const a of alunos) {
         const cpfLimpo = limparCPF(a.cpfLimpo || a.cpf);
-        if (cpfLimpo) await deleteDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
+        if (cpfLimpo) {
+          await setDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo), {
+            cpf_limpo: cpfLimpo,
+            bloqueado_em: new Date().toISOString()
+          });
+          await deleteDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
+        }
       }
     } catch {
       return notificarSchoolControl("Falha ao excluir todos no Firestore.", "erro");
