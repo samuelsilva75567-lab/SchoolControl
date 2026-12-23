@@ -16,8 +16,10 @@ let dashboardOverlayAberto = false;
 let subModalDashboardAberto = false;
 
 let alunos = [];
+let alunosBloqueados = [];
 let movimentacoes = [];
 let unsubAlunos = null;
+let unsubBloqueados = null;
 let unsubMovimentacoes = null;
 let firestoreConectado = false;
 
@@ -124,6 +126,17 @@ function normalizarAlunoDoc(raw, docId = "") {
   };
 }
 
+function normalizarBloqueadoDoc(raw, docId = "") {
+  const cpfLimpo = limparCPF(raw.cpf_limpo || raw.cpfLimpo || raw.cpf || docId);
+  return {
+    cpfLimpo,
+    cpf: formatarCPF(raw.cpf || cpfLimpo),
+    nome: raw.nome || "Aluno sem nome",
+    turma: raw.turma || "Sem turma",
+    bloqueadoEm: raw.bloqueado_em || raw.bloqueadoEm || ""
+  };
+}
+
 function normalizarMovDoc(raw, docId = "") {
   const dataHora = raw.dataHora || raw.data_hora || new Date().toISOString();
   const cpfLimpo = limparCPF(raw.cpfLimpo || raw.cpf_limpo || raw.cpf);
@@ -161,6 +174,10 @@ function pararEscutaFirestore() {
     unsubAlunos();
     unsubAlunos = null;
   }
+  if (unsubBloqueados) {
+    unsubBloqueados();
+    unsubBloqueados = null;
+  }
   if (unsubMovimentacoes) {
     unsubMovimentacoes();
     unsubMovimentacoes = null;
@@ -175,6 +192,7 @@ function atualizarTelaAtiva() {
   }
   if (telaAtualAdmin === "inicio") mostrarTelaInicio();
   else if (telaAtualAdmin === "alunos") atualizarListaAlunos();
+  else if (telaAtualAdmin === "excluidos") mostrarTelaExcluidos();
   else if (telaAtualAdmin === "entrada") mostrarTelaMovimentacao();
   else if (telaAtualAdmin === "historico") mostrarHistorico();
 }
@@ -211,6 +229,23 @@ function iniciarEscutaFirestore() {
       console.warn("Erro no listener de alunos do Firestore:", erro);
       firestoreConectado = false;
       atualizarIndicadorNuvem();
+    }
+  );
+
+  unsubBloqueados = onSnapshot(
+    query(collection(db, COL_BLOQUEADOS_QR)),
+    snap => {
+      const listaBloqueados = [];
+      snap.forEach(d => {
+        listaBloqueados.push(normalizarBloqueadoDoc(d.data(), d.id));
+      });
+      alunosBloqueados = listaBloqueados;
+      if (telaAtualAdmin === "excluidos") {
+        mostrarTelaExcluidos();
+      }
+    },
+    erro => {
+      console.warn("Erro no listener de alunos bloqueados do Firestore:", erro);
     }
   );
 
@@ -964,6 +999,7 @@ function abrirTela(tela) {
 
   if (tela === "inicio") mostrarTelaInicio();
   else if (tela === "alunos") mostrarTelaAlunos();
+  else if (tela === "excluidos") mostrarTelaExcluidos();
   else if (tela === "entrada") mostrarTelaMovimentacao();
   else if (tela === "historico") mostrarHistorico();
 }
@@ -1426,6 +1462,7 @@ function abrirSubModalCadastroDashboard() {
     }
 
     alunos.push(novoAluno);
+    alunosBloqueados = alunosBloqueados.filter(a => a.cpfLimpo !== cpfLimpo);
     salvarAlunosLocal();
     atualizarResumo();
     notificarSchoolControl(`Aluno ${nome} cadastrado!`);
@@ -1528,7 +1565,7 @@ function exportarCsvHojeAdmin() {
 }
 
 // ==========================================
-// TELAS DE ALUNOS, MOVIMENTAÇÃO E HISTÓRICO
+// TELAS DE ALUNOS, EXCLUÍDOS, MOVIMENTAÇÃO E HISTÓRICO
 // ==========================================
 
 function mostrarTelaAlunos() {
@@ -1646,6 +1683,7 @@ async function cadastrarAluno(event) {
   }
 
   alunos.push(novoAluno);
+  alunosBloqueados = alunosBloqueados.filter(a => a.cpfLimpo !== cpfLimpo);
   salvarAlunosLocal();
   atualizarResumo();
   atualizarListaAlunos();
@@ -1665,12 +1703,17 @@ async function excluirAluno(cpfLimpoParam) {
   });
   if (!confirmado) return;
 
+  const bloqueadoEm = new Date().toISOString();
+
   if (temFirestore()) {
     try {
       const { doc, setDoc, deleteDoc } = window.firebaseFirestore;
       await setDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo), {
         cpf_limpo: cpfLimpo,
-        bloqueado_em: new Date().toISOString()
+        cpf: formatarCPF(cpfLimpo),
+        nome: aluno.nome || "",
+        turma: aluno.turma || "",
+        bloqueado_em: bloqueadoEm
       });
       await deleteDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
     } catch {
@@ -1679,10 +1722,20 @@ async function excluirAluno(cpfLimpoParam) {
   }
 
   alunos = alunos.filter(a => limparCPF(a.cpfLimpo || a.cpf) !== cpfLimpo);
+  alunosBloqueados = [
+    ...alunosBloqueados.filter(a => a.cpfLimpo !== cpfLimpo),
+    normalizarBloqueadoDoc({
+      cpf_limpo: cpfLimpo,
+      cpf: formatarCPF(cpfLimpo),
+      nome: aluno.nome || "",
+      turma: aluno.turma || "",
+      bloqueado_em: bloqueadoEm
+    }, cpfLimpo)
+  ];
   salvarAlunosLocal();
   atualizarResumo();
   atualizarListaAlunos();
-  notificarSchoolControl("Aluno excluído com sucesso!");
+  notificarSchoolControl("Aluno excluído e movido para Excluídos!");
 }
 
 async function excluirTodosAlunos() {
@@ -1695,6 +1748,8 @@ async function excluirTodosAlunos() {
   });
   if (!confirmado) return;
 
+  const bloqueadoEm = new Date().toISOString();
+
   if (temFirestore()) {
     try {
       const { doc, setDoc, deleteDoc } = window.firebaseFirestore;
@@ -1703,7 +1758,10 @@ async function excluirTodosAlunos() {
         if (cpfLimpo) {
           await setDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo), {
             cpf_limpo: cpfLimpo,
-            bloqueado_em: new Date().toISOString()
+            cpf: formatarCPF(cpfLimpo),
+            nome: a.nome || "",
+            turma: a.turma || "",
+            bloqueado_em: bloqueadoEm
           });
           await deleteDoc(doc(window.firebaseDB, COL_ALUNOS, cpfLimpo));
         }
@@ -1713,11 +1771,88 @@ async function excluirTodosAlunos() {
     }
   }
 
+  const novosBloqueados = alunos.map(a => normalizarBloqueadoDoc({
+    cpf_limpo: limparCPF(a.cpfLimpo || a.cpf),
+    cpf: formatarCPF(a.cpfLimpo || a.cpf),
+    nome: a.nome || "",
+    turma: a.turma || "",
+    bloqueado_em: bloqueadoEm
+  }));
+  alunosBloqueados = [
+    ...alunosBloqueados.filter(b => !novosBloqueados.some(n => n.cpfLimpo === b.cpfLimpo)),
+    ...novosBloqueados
+  ];
   alunos = [];
   salvarAlunosLocal();
   atualizarResumo();
   atualizarListaAlunos();
-  notificarSchoolControl("Todos os alunos foram excluídos!");
+  notificarSchoolControl("Todos os alunos foram excluídos e movidos para Excluídos!");
+}
+
+function mostrarTelaExcluidos() {
+  telaAtualAdmin = "excluidos";
+  const area = document.getElementById("areaConteudo");
+  if (!area) return;
+
+  const lista = [...alunosBloqueados].sort((a, b) =>
+    (a.nome || "").localeCompare(b.nome || "", "pt-BR")
+  );
+
+  const linhasHtml = lista.length === 0
+    ? `<p style="color: #94a3b8; font-size: 13.5px;">Nenhum aluno bloqueado no momento.</p>`
+    : lista.map(item => {
+      const dataStr = item.bloqueadoEm
+        ? new Date(item.bloqueadoEm).toLocaleString("pt-BR")
+        : "Data não registrada";
+      return `
+        <div class="list-item-row">
+          <div>
+            <strong>${escaparHTML(item.nome)}</strong>
+            <small>CPF: ${escaparHTML(item.cpf)} • Turma: ${escaparHTML(item.turma)} • Excluído em: ${escaparHTML(dataStr)}</small>
+          </div>
+          <button type="button" onclick="liberarAlunoBloqueado('${escaparHTML(item.cpfLimpo)}')" style="background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid #10b981; padding: 7px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;">
+            Liberar
+          </button>
+        </div>
+      `;
+    }).join("");
+
+  area.innerHTML = `
+    <div style="margin-bottom: 18px;">
+      <h2 style="margin-bottom: 4px;">Alunos Excluídos / Bloqueados no QR</h2>
+      <p style="font-size: 13.5px; color: #94a3b8;">Após atendimento na secretaria, clique em <strong>Liberar</strong> para permitir novo acesso via QR Code.</p>
+    </div>
+    <div style="background: #0b1729; border: 1px solid #233b5b; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px;">
+      ${linhasHtml}
+    </div>
+  `;
+}
+
+async function liberarAlunoBloqueado(cpfLimpoParam) {
+  const cpfLimpo = limparCPF(cpfLimpoParam);
+  if (!cpfLimpo) return;
+
+  const bloqueado = alunosBloqueados.find(a => a.cpfLimpo === cpfLimpo);
+  const confirmado = await confirmarAcaoSchoolControl({
+    titulo: "Liberar aluno no QR Code",
+    mensagem: `Deseja liberar ${bloqueado?.nome || formatarCPF(cpfLimpo)} para voltar a registrar pelo QR Code?`,
+    textoConfirmar: "Liberar",
+    textoCancelar: "Cancelar"
+  });
+  if (!confirmado) return;
+
+  if (temFirestore()) {
+    try {
+      const { doc, deleteDoc } = window.firebaseFirestore;
+      await deleteDoc(doc(window.firebaseDB, COL_BLOQUEADOS_QR, cpfLimpo));
+    } catch {
+      return notificarSchoolControl("Falha ao liberar aluno no Firestore.", "erro");
+    }
+  }
+
+  alunosBloqueados = alunosBloqueados.filter(a => a.cpfLimpo !== cpfLimpo);
+  if (telaAtualAdmin === "excluidos") mostrarTelaExcluidos();
+  notificarSchoolControl("Aluno liberado para registro via QR Code!");
 }
 
 function mostrarTelaMovimentacao() {
